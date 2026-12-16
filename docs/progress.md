@@ -2,6 +2,26 @@
 
 Handoff notes so work can stop and resume cleanly. Newest first.
 
+## 2026-12-17 · M6 overlay + teaching mode: done; M7 review gates / injection / per-app policy: done
+
+What works
+- **`ScreenOverlay`** (`src/Skywin.Overlay`): one transparent window per monitor (`WS_EX_TRANSPARENT | LAYERED | TOOLWINDOW | NOACTIVATE`, topmost, `WDA_EXCLUDEFROMCAPTURE`). Draws:
+  - a banner and a screen-edge frame while a session runs ("Skywin is in control · Esc Esc stops · move the mouse to take over"; orange "Paused · you have control"),
+  - a ring that follows the cursor while the agent is in control (rule 7),
+  - a blue flash with a label on each action's target just before it runs (150 ms; 1.2 s in dry run, labelled "would …"),
+  - `annotate` marks (box, circle, arrow, label) in the accent colour.
+- **Teaching mode** (Settings): acting tools are hidden from the model and refused; it circles / points at elements with labels and explains; marks stay on screen after the task until the next one starts.
+- **Tests** prove the overlay is drawn (control run with capture exclusion off finds its pixels), is invisible to Skywin's own screenshots (0 pixels with exclusion on), lets hit testing and clicks through to the window below, and covers every monitor.
+- **M7**: `DefaultRiskPolicy` + review prompt (default deny on timeout) + `InjectionScanner` (see the M4 entry) + per-app lists in Settings (blocked apps, review-every-action apps). Clicks on Skywin's own windows are refused; Skywin itself is always blocked.
+- 126 unit tests; end-to-end script passes with the overlay running (2 turns in 1.3 s including the two 150 ms previews).
+
+Not done (deliberately small scope)
+- No model-based safety checker (the policy is rule-based). No "always allow this here" button on the review prompt.
+
+Next step
+1. M8: live mode (continuous observation that interrupts the model when the screen changes mid-turn), local models via the OpenAI-compatible adapter (Ollama presets in Settings), per-app memory (done in M4: `AppMemory` + `remember` tool).
+2. M9: task-suite benchmark harness, `dotnet publish` zip, winget manifest template, CI workflow, README.
+
 ## 2026-12-17 · M5 voice: done (with limits below)
 
 What works (`src/Skywin.Voice`, wired into the panel)

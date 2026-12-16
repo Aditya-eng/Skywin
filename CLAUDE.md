@@ -144,8 +144,8 @@ docs/                  design notes, progress log
 - [x] **M3** Actuation: SendInput + UIA pattern tools, typed tool schema, dry-run mode that only draws on the overlay
 - [x] **M4** Step-mode agent with one hosted provider and text input; first end-to-end task (e.g. "open Notepad, write X, save to Desktop")
 - [x] **M5** Voice: WASAPI + VAD + local Whisper, push-to-talk, start-on-partial-transcript
-- [ ] **M6** Overlay annotations and teaching mode ("show me where to click")
-- [ ] **M7** Review gates + prompt-injection handling + per-app policy UI
+- [x] **M6** Overlay annotations and teaching mode ("show me where to click")
+- [x] **M7** Review gates + prompt-injection handling + per-app policy UI
 - [ ] **M8** Live mode (realtime provider), local model support (Ollama), per-app memory cache
 - [ ] **M9** Benchmarks (Windows Agent Arena-style tasks + our own suite, time and success rate), MSIX/winget packaging, docs
 
@@ -175,3 +175,4 @@ docs/                  design notes, progress log
 - 2026-12-17: M3 done (tagged input, UIA pattern actions, executor with policy/review/dry-run, elevation check). M4 core done (provider adapters, agent loop, settings, Credential Manager keys; 85 tests). Next step: wire the App panel to the agent.
 - 2026-12-17: M4 done: panel runs the agent with review / ask_user prompts and settings; default risk policy and injection scanner (M7 core); `tests/e2e/run-e2e.ps1` passes with a scripted model (117 unit tests). Not yet run against a live hosted model. Next step: M5 voice.
 - 2026-12-17: M5 done: Talk button / Ctrl+Alt+Space, local Whisper (downloaded on first use), energy VAD, partial transcripts, voice redirect, spoken replies (124 tests). Limits in `docs/progress.md`. Next step: M6 overlay.
+- 2026-12-17: M6 + M7 done: click-through overlay hidden from capture (banner, cursor ring, action previews, teaching marks); review gates, injection scanner and per-app lists (126 tests). Next step: M8.

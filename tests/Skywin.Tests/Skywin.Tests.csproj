@@ -6,6 +6,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- WinForms hosts a real window for the UIA desktop tests. -->
     <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
     <!-- xUnit test classes are public by convention; CA1707 dislikes underscores in test names. -->
     <NoWarn>$(NoWarn);CA1707</NoWarn>
   </PropertyGroup>
@@ -20,6 +21,9 @@
     <Using Include="Xunit" />
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
+    <!-- UseWPF drops these implicit usings. -->
+    <Using Include="System.IO" />
+    <Using Include="System.Net.Http" />
   </ItemGroup>
 
   <ItemGroup>
@@ -30,6 +34,7 @@
     <ProjectReference Include="..\..\src\Skywin.Providers\Skywin.Providers.csproj" />
     <ProjectReference Include="..\..\src\Skywin.Agent\Skywin.Agent.csproj" />
     <ProjectReference Include="..\..\src\Skywin.Voice\Skywin.Voice.csproj" />
+    <ProjectReference Include="..\..\src\Skywin.Overlay\Skywin.Overlay.csproj" />
   </ItemGroup>
 
 </Project>

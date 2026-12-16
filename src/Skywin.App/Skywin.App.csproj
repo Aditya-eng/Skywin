@@ -20,6 +20,7 @@
     <ProjectReference Include="..\Skywin.Safety\Skywin.Safety.csproj" />
     <ProjectReference Include="..\Skywin.Agent\Skywin.Agent.csproj" />
     <ProjectReference Include="..\Skywin.Voice\Skywin.Voice.csproj" />
+    <ProjectReference Include="..\Skywin.Overlay\Skywin.Overlay.csproj" />
   </ItemGroup>
 
 </Project>

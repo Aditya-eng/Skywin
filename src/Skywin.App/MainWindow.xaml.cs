@@ -9,6 +9,7 @@ using Skywin.Agent;
 using Skywin.Core;
 using Skywin.Core.Models;
 using Skywin.Core.Tools;
+using Skywin.Overlay;
 using Skywin.Perception;
 using Skywin.Safety;
 using Forms = System.Windows.Forms;
@@ -27,6 +28,7 @@ public partial class MainWindow : Window, IAgentHost
     private readonly AppMemory _memory;
     private readonly Forms.NotifyIcon _tray;
     private readonly VoiceInput _voice;
+    private ScreenOverlay? _overlay;
     private bool _spokenSession;
     private readonly string _settingsPath;
     private SkywinSettings _settings;
@@ -55,10 +57,12 @@ public partial class MainWindow : Window, IAgentHost
             PlaceBottomRight();
             ShowMode();
             ApplyVoiceSetting();
+            _overlay = new ScreenOverlay();
             GoalBox.Focus();
         };
         Closed += (_, _) =>
         {
+            _overlay?.Dispose();
             _voice.Dispose();
             _tray.Dispose();
         };
@@ -108,13 +112,21 @@ public partial class MainWindow : Window, IAgentHost
     }
 
     /// <inheritdoc />
-    public void Annotate(Annotation annotation) =>
-        Dispatcher.BeginInvoke(() => AddLine($"mark {annotation.Shape} at {annotation.X},{annotation.Y}{(annotation.Text is null ? string.Empty : ": " + annotation.Text)}"));
+    public void Annotate(Annotation annotation) => Dispatcher.BeginInvoke(() =>
+    {
+        var shape = annotation.Shape switch
+        {
+            "circle" => MarkShape.Circle,
+            "arrow" => MarkShape.Arrow,
+            "label" => MarkShape.Label,
+            _ => MarkShape.Box,
+        };
+        _overlay?.Annotate(shape, annotation.X, annotation.Y, annotation.Width, annotation.Height, annotation.Text);
+        AddLine($"mark {annotation.Shape}{(annotation.Text is null ? string.Empty : ": " + annotation.Text)}");
+    });
 
     /// <inheritdoc />
-    public void ClearAnnotations()
-    {
-    }
+    public void ClearAnnotations() => Dispatcher.BeginInvoke(() => _overlay?.Clear());
 
     // ---- Session ---------------------------------------------------------------------------------
 
@@ -139,6 +151,7 @@ public partial class MainWindow : Window, IAgentHost
         }
 
         _spokenSession = spoken;
+        _overlay?.Clear(); // teaching marks stay up after a task until the next one starts
 
         IModelProvider provider;
         try
@@ -151,7 +164,9 @@ public partial class MainWindow : Window, IAgentHost
             return;
         }
 
-        var executor = new ActionExecutor(_observer, _safety, new DefaultRiskPolicy(_settings), _log, new ExecutorOptions())
+        // A short flash on each target before acting, so you can see what is about to happen.
+        var options = new ExecutorOptions { PreviewDelay = TimeSpan.FromMilliseconds(_settings.DryRun ? 1200 : 150) };
+        var executor = new ActionExecutor(_observer, _safety, new DefaultRiskPolicy(_settings), _log, options)
         {
             DryRun = _settings.DryRun,
             MouseSpeed = _settings.MouseSpeed switch
@@ -163,6 +178,11 @@ public partial class MainWindow : Window, IAgentHost
         };
         executor.Previewing += p => Dispatcher.BeginInvoke(() =>
         {
+            if (!p.Target.IsEmpty)
+            {
+                _overlay?.ShowPreview(p.Target.X, p.Target.Y, p.Target.Width, p.Target.Height, (executor.DryRun ? "would " : string.Empty) + p.Label, TimeSpan.FromMilliseconds(executor.DryRun ? 1800 : 700));
+            }
+
             if (executor.DryRun)
             {
                 AddLine("would " + p.Label);
@@ -412,6 +432,26 @@ public partial class MainWindow : Window, IAgentHost
         PauseButton.Content = state == SessionState.Paused ? "Resume" : "Pause";
         StopButton.IsEnabled = active;
         _tray.Text = Short("Skywin: " + text, 63);
+        switch (state)
+        {
+            case SessionState.Running:
+                _overlay?.SetBanner(_settings.Teaching ? "Skywin is showing you · Esc Esc stops" : "Skywin is in control · Esc Esc stops · move the mouse to take over", color);
+                _overlay?.SetCursorRing(!_settings.Teaching);
+                break;
+            case SessionState.Paused:
+                _overlay?.SetBanner("Paused · you have control", color);
+                _overlay?.SetCursorRing(false);
+                break;
+            default:
+                _overlay?.SetBanner(null, color);
+                _overlay?.SetCursorRing(false);
+                if (!_settings.Teaching)
+                {
+                    _overlay?.Clear();
+                }
+
+                break;
+        }
         if (active && WindowState == WindowState.Minimized)
         {
             ShowPanel();
