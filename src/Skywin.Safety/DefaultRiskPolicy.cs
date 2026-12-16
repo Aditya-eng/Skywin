@@ -74,7 +74,8 @@ public sealed partial class DefaultRiskPolicy : IRiskPolicy
 
         switch (context.Tool)
         {
-            case "click" or "invoke" or "toggle" or "select":
+            // Toggles are left out: ticking "Delete after upload" commits nothing; the button that follows does.
+            case "click" or "invoke" or "select":
                 if (context.TargetName is { Length: > 0 } name && RiskyAction().Match(name) is { Success: true } m)
                 {
                     return new(RiskLevel.NeedsReview, $"\"{name}\" looks like it will {Verb(m.Value)}");

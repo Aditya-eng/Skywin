@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/bench/">
     <Project Path="bench/Skywin.Bench/Skywin.Bench.csproj" />
+    <Project Path="bench/Skywin.Tasks/Skywin.Tasks.csproj" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/Skywin.Actuation/Skywin.Actuation.csproj" />

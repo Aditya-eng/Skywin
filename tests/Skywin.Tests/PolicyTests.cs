@@ -37,6 +37,10 @@ public class DefaultRiskPolicyTests
     }
 
     [Fact]
+    public void Toggling_a_checkbox_is_not_a_commit() =>
+        Assert.Equal(RiskLevel.Safe, Assess("toggle", new { id = 1 }, role: "checkbox", name: "Subscribe to news"));
+
+    [Fact]
     public void Blocked_and_review_apps_and_own_app()
     {
         Assert.Equal(RiskLevel.Blocked, Assess("click", new { x = 1, y = 1 }, app: "KeePassXC.exe"));

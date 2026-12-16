@@ -345,6 +345,8 @@ public sealed class AgentRunner
         }
     }
 
+    private static readonly TimeSpan PollEvery = TimeSpan.FromMilliseconds(400);
+
     private async Task<ToolResult> WaitAsync(ToolCall call, ToolArgs args, CancellationToken ct)
     {
         var until = args.OptionalString("until_text");
@@ -384,7 +386,9 @@ public sealed class AgentRunner
                 return new ToolResult(call.Id, $"\"{until}\" did not appear within {seconds:0.#}s" + Tail(changes), IsError: true);
             }
 
-            if (await _observer.WaitForChangeAsync(left, ct).ConfigureAwait(false))
+            // Many apps (WinForms labels, some web views) don't raise UIA change events, so wake up
+            // at least every 400 ms to re-read; with events this returns sooner.
+            if (await _observer.WaitForChangeAsync(left < PollEvery ? left : PollEvery, ct).ConfigureAwait(false))
             {
                 await _observer.WaitForSettleAsync(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
             }
