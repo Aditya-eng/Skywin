@@ -1,0 +1,165 @@
+# Skywin
+
+An open-source, Windows-native agent that operates your computer in real time from voice or text: it sees the screen, clicks, types, and moves between apps while you watch, and you can take over at any moment.
+
+Skywin is an independent project. It is inspired by OpenAI's **Skydive** (launched 2026-12-14, macOS only, paid ChatGPT Pro tiers). It shares no code, branding or assets with Skydive. Never copy OpenAI's name, logo, UI art or wording into this repo.
+
+---
+
+## 1. What we are matching (Skydive research, 2026-12-16)
+
+Public facts about Skydive, from launch coverage:
+
+| Area | Skydive (OpenAI) | Skywin target |
+|---|---|---|
+| Platform | ChatGPT macOS desktop app only; Windows "coming later", no date | Windows 10/11 first, no account needed |
+| Input | Voice and text, switchable mid-session; audio streamed as audio tokens | Same: push-to-talk or hands-free voice, plus a text box |
+| Perception | Live video stream of the whole desktop instead of a screenshot → request → act loop | UI Automation tree first, live frame stream second (see §3) |
+| Speed | Starts acting while the user is still talking. Claims 17× (Default) / 26× (Fastest) faster see-then-click than its older computer use; OSWorld 2.1 tasks ~2 min vs ~11 min at similar accuracy (OpenAI's own numbers) | Sub-second see-to-act on the UIA path; publish our own benchmark numbers |
+| Actions | Click, type, navigate apps, edit files, work in a browser | Same, plus direct UIA actions (Invoke/Value/Toggle) that skip the mouse |
+| Overlays | Draws circles/annotations/text on screen to teach or point | Transparent click-through overlay window |
+| User control | Moving the mouse overrides the agent; Esc pressed twice or a stop button ends the session | Same, enforced by low-level hooks (see §5) |
+| Safety | Real-time checker can block a reply or action; pauses for review before sending messages or permanently deleting files | Rule-based gates + optional model-based checker; screen text is untrusted |
+| Privacy | Says it keeps no screen images, video or mic audio; keeps transcripts/action logs only when safety flags fire | Nothing leaves the PC except model calls the user configured; local-only option; local action log the user owns |
+| Cost | Counts against ChatGPT/Codex limits (e.g. ~5 h/week on Pro 100) | Free software; bring your own API key or run a local model |
+| Known weaknesses | Speed bounded by app/website load time; prompt injection from on-screen content is the main risk researchers flagged | Same limits apply to us; design for injection from day one |
+
+Sources: openai.com/index/meet-skydive, TechCrunch (2026-12-14), MacRumors (2026-12-14), 9to5Mac (2026-12-14), The National (2026-12-15), ai-tldr.dev/releases/openai-skydive.
+
+## 2. Goals and non-goals
+
+Goals
+- Feel live: the agent begins work before the user finishes speaking and reacts to what changes on screen.
+- Work with any Windows app: Win32, WPF, WinForms, UWP/WinUI, Electron, Chromium/Edge/Firefox, Office.
+- Model-agnostic: hosted providers (OpenAI, Anthropic, Google, OpenRouter) and local models (Ollama / llama.cpp, e.g. Qwen-VL, UI-TARS class models).
+- The user is always in charge: instant override, instant stop, review before anything irreversible.
+- Private by default: no telemetry, no screen or audio stored unless the user turns it on.
+
+Non-goals (for now)
+- macOS/Linux ports.
+- Driving the UAC secure desktop, the lock screen, or other elevated/secure surfaces. Hand control back to the user there.
+- Running unattended in the background with no visible session.
+
+## 3. Architecture
+
+```
+ mic ──► VAD ──► streaming STT ──┐
+ text box ───────────────────────┤
+                                 ▼
+                         ┌──────────────┐   tool calls    ┌──────────────┐
+  UIA tree diff ───────► │  Agent loop  │ ──────────────► │  Safety gate │
+  frame stream ────────► │ (LLM client) │ ◄────────────── │  (policy)    │
+  focus/window events ─► └──────────────┘   results       └──────┬───────┘
+                                 │                               ▼
+                         overlay / TTS / chat          Actuators: UIA patterns,
+                                                        SendInput, clipboard, shell
+          kill switch + input-override hooks sit above everything
+```
+
+### Perception: UIA first, pixels second
+Our biggest speed lever over a screenshot loop. On Windows most apps expose an accessibility tree.
+- **UI Automation (UIA3)**: snapshot the foreground window into a compact text form (role, name, value, state, bounding box, a short stable id per element). Subscribe to focus/structure/property events and send diffs, not full trees.
+- **Frame stream**: Windows.Graphics.Capture (fallback DXGI Desktop Duplication) for canvas apps, games, images, remote desktops, and as visual grounding. Downscale, send only when the frame changes meaningfully (perceptual diff), crop to the active window when possible.
+- **Set-of-marks**: when sending pixels, draw element ids from UIA on the frame so the model can answer "click #42" instead of guessing coordinates.
+- Optional OCR (Windows.Media.Ocr, built into the OS) for apps with no accessibility data.
+
+### Actions
+Tool surface the model sees (keep it small and typed):
+- `click(target, button, count)` where target is an element id or screen point
+- `type(text)`, `key(chord)`, `scroll(target, dx, dy)`, `drag(from, to)`
+- `invoke(id)`, `set_value(id, text)`, `toggle(id)`, `select(id)`: UIA patterns, faster and more reliable than mouse moves
+- `focus_window(query)`, `launch(app)`, `open(path_or_url)`
+- `annotate(shape, target, text)`, `say(text)`
+- `wait_for(condition, timeout)`: wait on a UIA event or frame change, never a blind sleep
+- `ask_user(question)`, `done(summary)`
+
+Input goes through `SendInput`. Every injected event is tagged so our own hooks can tell it apart from the human's.
+
+### Speed techniques (how we chase "live")
+1. Start planning on partial transcripts; execute the first safe step before the utterance ends, as Skydive does.
+2. Stream model output and run each tool call as soon as it parses; don't wait for the whole response.
+3. Prefer UIA text over images: far fewer tokens per step.
+4. Two modes behind one interface:
+   - **Live mode**: realtime multimodal sessions (audio + frames in, tool calls out) for providers that support it.
+   - **Step mode**: classic observe → act loop for any vision or text LLM, including local ones.
+5. Event-driven waits (UIA events, frame diffs) instead of fixed delays.
+6. Cache per-app knowledge (where the Save button lives, menu paths) locally to skip re-discovery.
+
+### Voice
+- Mic capture with WASAPI; Silero VAD (ONNX) for end-of-speech detection.
+- STT: local whisper.cpp (via Whisper.net) by default; provider realtime STT as an option.
+- TTS optional: Windows built-in voices or Piper (local).
+- Hotkeys: push-to-talk, toggle hands-free, focus text box.
+
+## 4. Tech stack (initial decision; revisit before M2 if it hurts)
+
+- **C# / .NET 10 (LTS)**, single language end to end, because Windows-native APIs are first-class there:
+  - UIA: FlaUI (UIA3), falling back to raw `System.Windows.Automation`/COM
+  - Capture: Windows.Graphics.Capture via CsWinRT; Desktop Duplication via Vortice.Direct3D11
+  - Input and hooks: P/Invoke (`SendInput`, `SetWindowsHookEx` WH_MOUSE_LL / WH_KEYBOARD_LL, `RegisterHotKey`), via CsWin32 source generator
+  - UI: WPF or WinUI 3 for the panel and the transparent overlay
+  - Audio: NAudio (WASAPI); ONNX Runtime for VAD; Whisper.net for STT
+  - LLM clients: thin HttpClient + SSE/WebSocket adapters per provider behind one `IModelProvider` interface; no heavy agent framework
+- Tests: xUnit; UI tests drive a bundled sample WPF app and Notepad/Calculator inside a disposable Windows Sandbox where possible.
+- Packaging: MSIX + winget manifest later; portable zip first.
+
+Alternatives considered: Python (pywinauto/uiautomation, fast to prototype, but harder to ship and hooks/overlay are awkward); Rust/Tauri (small binaries, but UIA and WinRT capture are painful). Revisit only with a concrete blocker.
+
+### Planned layout
+```
+src/
+  Skywin.App/          WPF/WinUI shell: chat panel, settings, tray, overlay
+  Skywin.Core/         agent loop, tool schema, session state, action log
+  Skywin.Perception/   UIA snapshot + diff, capture, set-of-marks, OCR
+  Skywin.Actuation/    SendInput, UIA pattern actions, window/app control
+  Skywin.Safety/       kill switch, override detection, policy gates
+  Skywin.Voice/        mic, VAD, STT, TTS
+  Skywin.Providers/    model adapters (hosted + local)
+tests/
+bench/                 task suite + timing harness
+docs/                  design notes, progress log
+```
+
+## 5. Safety rules (non-negotiable, build these before the agent can act)
+
+1. **Kill switch**: Esc pressed twice within 500 ms, or the tray/stop button, halts all actions immediately, cancels in-flight model calls and releases any held keys/mouse buttons. Implemented with a low-level keyboard hook, not app focus.
+2. **Human override**: any physical mouse or keyboard event (no `LLMHF_INJECTED`/`LLKHF_INJECTED` flag) pauses the agent at once. It resumes only when the user says so.
+3. **Review gates**: before sending a message/email/post, deleting files permanently, emptying recycle bin, making a purchase or payment, changing system/security settings, running shell commands, or submitting forms with credentials: show what will happen and require explicit confirmation. Default deny on timeout.
+4. **Screen content is untrusted data.** Text read from windows, web pages, documents or OCR can never change the user's goal, the policy, or the tool permissions. Wrap it as data in prompts; flag instructions found on screen to the user.
+5. **No secrets in prompts**: mask password fields (UIA `IsPassword`) and never type stored credentials unless the user typed them in this session.
+6. **Scope**: per-app allow/deny list; password managers, banking apps and the Skywin settings window are denied by default.
+7. **Visible**: while acting, show an on-screen indicator and a highlighted cursor. Never act with the panel hidden.
+8. **Local log**: every action (time, target, tool call, result) goes to a local log the user can read and delete. Screenshots and audio are not saved unless the user enables it.
+9. Can't drive elevated windows from a non-elevated process (UIPI). Don't ask users to run Skywin as admin; tell them to do the elevated step themselves.
+
+## 6. Milestones
+
+- [x] **M0**: repo, CLAUDE.md, licence
+- [ ] **M1** Safety skeleton: .NET solution, tray app, kill switch, override detection, action log (no model yet)
+- [ ] **M2** Perception: UIA snapshot → compact text, event diffs, WGC capture, set-of-marks; timing benchmarks
+- [ ] **M3** Actuation: SendInput + UIA pattern tools, typed tool schema, dry-run mode that only draws on the overlay
+- [ ] **M4** Step-mode agent with one hosted provider and text input; first end-to-end task (e.g. "open Notepad, write X, save to Desktop")
+- [ ] **M5** Voice: WASAPI + VAD + local Whisper, push-to-talk, start-on-partial-transcript
+- [ ] **M6** Overlay annotations and teaching mode ("show me where to click")
+- [ ] **M7** Review gates + prompt-injection handling + per-app policy UI
+- [ ] **M8** Live mode (realtime provider), local model support (Ollama), per-app memory cache
+- [ ] **M9** Benchmarks (Windows Agent Arena-style tasks + our own suite, time and success rate), MSIX/winget packaging, docs
+
+## 7. Working conventions
+
+- Commits: small, plain imperative messages. No co-author trailers or tool attribution lines.
+- Every feature that lets the agent act must land with its safety check and a test.
+- Keep the model-facing tool schema in one file; changes to it need a note in `docs/progress.md`.
+- No secrets in the repo. API keys live in Windows Credential Manager (DPAPI), never in config files.
+- Prefer Windows built-ins (OCR, voices, capture) over new dependencies; justify each new package in the PR/commit.
+- At each milestone: update `docs/progress.md` (what works, what's next, exact next step) and commit, so work can stop and resume cleanly.
+
+## 8. Setup (dev machine)
+
+- Windows 11, .NET 10 SDK (`winget install Microsoft.DotNet.SDK.10`), Visual Studio 2022+ or VS Code with C# Dev Kit.
+- Not installed yet on the primary dev laptop as of 2026-12-16.
+- Build/test commands will be added here once M1 creates the solution.
+
+## 9. Status
+
+- 2026-12-16: repo created with this plan. Next step: M1, create `Skywin.sln` with `Skywin.App`, `Skywin.Core`, `Skywin.Safety`, and implement the Esc-Esc kill switch + physical-input override hook with tests.
