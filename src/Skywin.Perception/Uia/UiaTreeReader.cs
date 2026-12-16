@@ -15,6 +15,16 @@ public sealed record ReaderOptions
 
     /// <summary>Give up on an unresponsive app after this long.</summary>
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Chromium and Electron apps build their accessibility tree only after a UIA client first
+    /// asks, so the first read of a window can be nearly empty. When the first read of a window
+    /// has fewer elements than this, wait <see cref="WarmUpDelay"/> and read once more.
+    /// </summary>
+    public int WarmUpBelowElements { get; init; } = 30;
+
+    /// <summary>Wait before the warm-up re-read.</summary>
+    public TimeSpan WarmUpDelay { get; init; } = TimeSpan.FromMilliseconds(150);
 }
 
 /// <summary>
@@ -29,6 +39,7 @@ public sealed class UiaTreeReader
     private readonly ElementRegistry _registry;
     private readonly ReaderOptions _options;
     private readonly object _notSupported;
+    private readonly HashSet<nint> _seen = [];
 
     /// <summary>Creates a reader that assigns ids through <paramref name="registry"/>.</summary>
     public UiaTreeReader(ElementRegistry registry, ReaderOptions? options = null)
@@ -70,8 +81,27 @@ public sealed class UiaTreeReader
         return hwnd == 0 ? null : ReadWindow(hwnd);
     }
 
-    /// <summary>Snapshots one top-level window.</summary>
+    /// <summary>Snapshots one top-level window (re-reading once on first sight if it looks unbuilt).</summary>
     public UiSnapshot ReadWindow(nint hwnd)
+    {
+        var snapshot = ReadOnce(hwnd);
+        bool firstSight;
+        lock (_seen)
+        {
+            firstSight = _seen.Add(hwnd);
+        }
+
+        if (firstSight && snapshot.Count < _options.WarmUpBelowElements)
+        {
+            Thread.Sleep(_options.WarmUpDelay);
+            var again = ReadOnce(hwnd);
+            snapshot = again with { Elapsed = snapshot.Elapsed + _options.WarmUpDelay + again.Elapsed };
+        }
+
+        return snapshot;
+    }
+
+    private UiSnapshot ReadOnce(nint hwnd)
     {
         var sw = Stopwatch.StartNew();
         var element = _uia.ElementFromHandleBuildCache(hwnd, _request);

@@ -59,7 +59,10 @@ Non-goals (for now)
 ### Perception: UIA first, pixels second
 Our biggest speed lever over a screenshot loop. On Windows most apps expose an accessibility tree.
 - **UI Automation (UIA3)**: snapshot the foreground window into a compact text form (role, name, value, state, bounding box, a short stable id per element). Subscribe to focus/structure/property events and send diffs, not full trees.
-- **Frame stream**: Windows.Graphics.Capture (fallback DXGI Desktop Duplication) for canvas apps, games, images, remote desktops, and as visual grounding. Downscale, send only when the frame changes meaningfully (perceptual diff), crop to the active window when possible.
+  - One cross-process call per snapshot (cache request over the subtree). Read pattern properties only when `Is*PatternAvailable` is true: UIA returns defaults, not "unsupported", otherwise.
+  - Chromium/Electron build their tree only after a UIA client asks: the reader re-reads a sparse window once on first sight.
+  - Never read password values (`IsPassword`) into memory.
+- **Frame stream**: GDI BitBlt today (50–100 ms per window, fine for step mode); Windows.Graphics.Capture (fallback DXGI Desktop Duplication) when live streaming needs it for canvas apps, games, images, remote desktops, and as visual grounding. Downscale, send only when the frame changes meaningfully (perceptual diff), crop to the active window when possible.
 - **Set-of-marks**: when sending pixels, draw element ids from UIA on the frame so the model can answer "click #42" instead of guessing coordinates.
 - Optional OCR (Windows.Media.Ocr, built into the OS) for apps with no accessibility data.
 
@@ -119,6 +122,7 @@ tests/
 bench/                 task suite + timing harness
 docs/                  design notes, progress log
 ```
+`src/Skywin.Perception` (UIA reader, formatter, diff, change watcher, capture, set-of-marks) and `bench/Skywin.Bench` (`dotnet run -c Release --project bench/Skywin.Bench [-- processfilter]`, prints process names and numbers only) exist as of M2.
 
 ## 5. Safety rules (non-negotiable, build these before the agent can act)
 
@@ -136,7 +140,7 @@ docs/                  design notes, progress log
 
 - [x] **M0**: repo, CLAUDE.md, licence
 - [x] **M1** Safety skeleton: .NET solution, tray app, kill switch, override detection, action log (no model yet)
-- [ ] **M2** Perception: UIA snapshot → compact text, event diffs, WGC capture, set-of-marks; timing benchmarks
+- [x] **M2** Perception: UIA snapshot → compact text, event diffs, WGC capture, set-of-marks; timing benchmarks
 - [ ] **M3** Actuation: SendInput + UIA pattern tools, typed tool schema, dry-run mode that only draws on the overlay
 - [ ] **M4** Step-mode agent with one hosted provider and text input; first end-to-end task (e.g. "open Notepad, write X, save to Desktop")
 - [ ] **M5** Voice: WASAPI + VAD + local Whisper, push-to-talk, start-on-partial-transcript
@@ -165,4 +169,5 @@ docs/                  design notes, progress log
 ## 9. Status
 
 - Detailed handoff log: `docs/progress.md` (update it at every milestone).
-- 2026-12-16: M1 done (kill switch, takeover pause, agent input tag, checkpoint API, JSONL action log, WPF panel + tray, 35 tests). Next step: M2 perception; see the numbered list at the end of `docs/progress.md`.
+- 2026-12-16: M1 done (kill switch, takeover pause, agent input tag, checkpoint API, JSONL action log, WPF panel + tray).
+- 2026-12-16: M2 done (UIA snapshot → compact text with stable ids, diffs, change watcher, GDI capture, set-of-marks, benchmark; 51 tests). Next step: M3 actuation; see the numbered list in the newest entry of `docs/progress.md`.
