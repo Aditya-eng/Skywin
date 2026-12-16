@@ -2,6 +2,16 @@
 
 Handoff notes so work can stop and resume cleanly. Newest first.
 
+## 2026-12-17 · First live-model run: Gemini, 5/5
+
+- Task suite against **gemini-3.5-flash-lite** through the OpenAI-compatible adapter (base URL `https://generativelanguage.googleapis.com/v1beta/openai`): **5/5 tasks succeeded**, median 5.3 s per task, 2.5 s per turn, 5.6k–14.8k tokens per task.
+- Gemini notes (free-tier key, 2026-12-17):
+  - `gemini-flash-latest` (= gemini-3.8-flash) has a 20 requests/day free quota; it was used up.
+  - `gemini-2.5-flash` is no longer available to new users (404).
+  - `gemini-3.5-flash` works but thinks for ~25 s per turn: too slow to feel live. `gemini-3.5-flash-lite` answers in 0.7–2.4 s.
+  - Gemini 3 streams return `extra_content.google.thought_signature`; the adapter drops it and multi-turn tool use still worked, but Google documents echoing it back. Echo it in `ChatStreamAccumulator` if 400s about missing signatures ever appear.
+- Next step: run real everyday tasks (Notepad, a browser form) from the app with this model; add a Gemini preset in Settings.
+
 ## 2026-12-17 · M9 benchmarks, packaging, docs: done
 
 What works

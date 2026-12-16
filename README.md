@@ -2,7 +2,7 @@
 
 Open-source Windows agent that operates your PC in real time from voice or text: it reads the screen, clicks, types and moves between apps while you watch, and you can take over at any moment.
 
-> Status: 0.1, early. Everything below works and is tested on the dev machine, but Skywin has not yet been run against a live hosted model end to end (only against a scripted model). Expect rough edges. Design and milestones: [CLAUDE.md](CLAUDE.md). Detailed progress and known limits: [docs/progress.md](docs/progress.md).
+> Status: 0.1, early. Tested on the dev machine with scripted models and, for the task suite, a live model (Gemini 3.5 Flash-Lite, 5/5). Expect rough edges. Design and milestones: [CLAUDE.md](CLAUDE.md). Detailed progress and known limits: [docs/progress.md](docs/progress.md).
 
 ## What it does
 
@@ -28,7 +28,8 @@ Open-source Windows agent that operates your PC in real time from voice or text:
 | Provider | How |
 |---|---|
 | Anthropic (default: `claude-opus-5-5`) | `ant auth login`, or set `ANTHROPIC_API_KEY`, or paste a key in Settings (stored in Windows Credential Manager) |
-| Any OpenAI-compatible server: OpenAI, OpenRouter, Gemini's OpenAI endpoint | Settings → provider `openai-compatible`, base URL, model, key |
+| Google Gemini (tested: `gemini-3.5-flash-lite`) | Settings → provider `openai-compatible`, base URL `https://generativelanguage.googleapis.com/v1beta/openai`, model, key |
+| Any other OpenAI-compatible server: OpenAI, OpenRouter | Settings → provider `openai-compatible`, base URL, model, key |
 | Local: Ollama, LM Studio, llama.cpp, vLLM | Settings → **Find local models** |
 
 Only what you configure is sent anywhere: the task, the screen text (and a screenshot when needed) go to the model you chose.
@@ -52,7 +53,7 @@ dotnet run -c Release --project bench/Skywin.Tasks -- --scripted            # ta
 
 ## Benchmarks (dev laptop, 2026-12-17)
 
-Task suite (`bench/Skywin.Tasks`), scripted "perfect" model, so this measures Skywin's own overhead (read screen, act, wait for the app to settle), not model quality: 15/15 runs succeeded, **0.33 s per turn**, median 0.45 s per task (fill a form + submit with review, pick from a list, type and save, mouse click; a task waiting on a 1.5 s download finishes 0.4 s after it completes). Screen reading: 20–300 ms per window. Run it with your own model (drop `--scripted`) to measure success rate and time end to end.
+Task suite (`bench/Skywin.Tasks`), scripted "perfect" model, so this measures Skywin's own overhead (read screen, act, wait for the app to settle), not model quality: 15/15 runs succeeded, **0.33 s per turn**, median 0.45 s per task (fill a form + submit with review, pick from a list, type and save, mouse click; a task waiting on a 1.5 s download finishes 0.4 s after it completes). Screen reading: 20–300 ms per window. With a live model, **gemini-3.5-flash-lite: 5/5 succeeded, median 5.3 s per task, 2.5 s per turn**. Run it with your own model (drop `--scripted`, add `--settings path` if needed).
 
 ## Not done yet
 
