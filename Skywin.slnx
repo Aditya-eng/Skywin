@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Skywin.App/Skywin.App.csproj" />
+    <Project Path="src/Skywin.Core/Skywin.Core.csproj" />
+    <Project Path="src/Skywin.Safety/Skywin.Safety.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Skywin.Tests/Skywin.Tests.csproj" />
+  </Folder>
+</Solution>
