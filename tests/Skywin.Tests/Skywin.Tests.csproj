@@ -4,6 +4,8 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <IsPackable>false</IsPackable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- WinForms hosts a real window for the UIA desktop tests. -->
+    <UseWindowsForms>true</UseWindowsForms>
     <!-- xUnit test classes are public by convention; CA1707 dislikes underscores in test names. -->
     <NoWarn>$(NoWarn);CA1707</NoWarn>
   </PropertyGroup>
@@ -16,11 +18,14 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Skywin.Core\Skywin.Core.csproj" />
     <ProjectReference Include="..\..\src\Skywin.Safety\Skywin.Safety.csproj" />
+    <ProjectReference Include="..\..\src\Skywin.Perception\Skywin.Perception.csproj" />
   </ItemGroup>
 
 </Project>

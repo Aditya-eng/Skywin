@@ -1,0 +1,215 @@
+using System.Diagnostics;
+using Interop.UIAutomationClient;
+using static Skywin.Perception.NativeMethods;
+
+namespace Skywin.Perception.Uia;
+
+/// <summary>Options for <see cref="UiaTreeReader"/>.</summary>
+public sealed record ReaderOptions
+{
+    /// <summary>Ask the provider to skip off-screen elements. Much faster on long lists; a few apps misreport it.</summary>
+    public bool SkipOffscreen { get; init; } = true;
+
+    /// <summary>Deepest level copied out of UIA.</summary>
+    public int MaxDepth { get; init; } = 64;
+
+    /// <summary>Give up on an unresponsive app after this long.</summary>
+    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(5);
+}
+
+/// <summary>
+/// Reads a window's accessibility tree through UI Automation in a single cross-process
+/// call (a cache request over the whole subtree), then copies it into <see cref="UiNode"/>s.
+/// Call from a background thread, never the UI thread of a window being read.
+/// </summary>
+public sealed class UiaTreeReader
+{
+    private readonly CUIAutomation8 _uia = new();
+    private readonly IUIAutomationCacheRequest _request;
+    private readonly ElementRegistry _registry;
+    private readonly ReaderOptions _options;
+    private readonly object _notSupported;
+
+    /// <summary>Creates a reader that assigns ids through <paramref name="registry"/>.</summary>
+    public UiaTreeReader(ElementRegistry registry, ReaderOptions? options = null)
+    {
+        _registry = registry ?? throw new ArgumentNullException(nameof(registry));
+        _options = options ?? new ReaderOptions();
+
+        var ms = (uint)_options.Timeout.TotalMilliseconds;
+        ((IUIAutomation2)_uia).TransactionTimeout = ms;
+        ((IUIAutomation2)_uia).ConnectionTimeout = Math.Min(ms, 2000u);
+        _notSupported = _uia.ReservedNotSupportedValue;
+
+        _request = _uia.CreateCacheRequest();
+        foreach (var id in UiaPropertyIds.Snapshot)
+        {
+            _request.AddProperty(id);
+        }
+
+        _request.TreeScope = TreeScope.TreeScope_Element | TreeScope.TreeScope_Subtree;
+        _request.TreeFilter = _options.SkipOffscreen
+            ? _uia.CreateAndCondition(_uia.ControlViewCondition, _uia.CreatePropertyCondition(UiaPropertyIds.IsOffscreen, false))
+            : _uia.ControlViewCondition;
+    }
+
+    /// <summary>The underlying automation object, for watchers that share it.</summary>
+    internal CUIAutomation8 Automation => _uia;
+
+    /// <summary>Returns the top-level window that has the user's focus.</summary>
+    public static nint ForegroundWindow()
+    {
+        var hwnd = GetForegroundWindow();
+        return hwnd == 0 ? 0 : GetAncestor(hwnd, GA_ROOT);
+    }
+
+    /// <summary>Snapshots the foreground window, or null when there is none.</summary>
+    public UiSnapshot? ReadForeground()
+    {
+        var hwnd = ForegroundWindow();
+        return hwnd == 0 ? null : ReadWindow(hwnd);
+    }
+
+    /// <summary>Snapshots one top-level window.</summary>
+    public UiSnapshot ReadWindow(nint hwnd)
+    {
+        var sw = Stopwatch.StartNew();
+        var element = _uia.ElementFromHandleBuildCache(hwnd, _request);
+        var root = Convert(element, 0);
+        sw.Stop();
+
+        var pid = AsInt(element.GetCachedPropertyValue(UiaPropertyIds.ProcessId)) ?? 0;
+        return new UiSnapshot(root, ProcessName(pid), pid, sw.Elapsed);
+    }
+
+    private UiNode Convert(IUIAutomationElement e, int depth)
+    {
+        // Assign the id before visiting children so parents get lower numbers than their children.
+        var id = _registry.IdFor(Get(e, UiaPropertyIds.RuntimeId) as int[]);
+
+        var children = new List<UiNode>();
+        if (depth < _options.MaxDepth)
+        {
+            var cached = e.GetCachedChildren();
+            if (cached is not null)
+            {
+                for (var i = 0; i < cached.Length; i++)
+                {
+                    children.Add(Convert(cached.GetElement(i), depth + 1));
+                }
+            }
+        }
+
+        var role = ControlTypes.RoleName(AsInt(Get(e, UiaPropertyIds.ControlType)) ?? 0);
+        var state = UiState.None;
+        if (AsBool(e, UiaPropertyIds.HasKeyboardFocus))
+        {
+            state |= UiState.Focused;
+        }
+
+        if (Get(e, UiaPropertyIds.IsEnabled) is false)
+        {
+            state |= UiState.Disabled;
+        }
+
+        if (AsBool(e, UiaPropertyIds.IsOffscreen))
+        {
+            state |= UiState.Offscreen;
+        }
+
+        var isPassword = AsBool(e, UiaPropertyIds.IsPassword);
+        if (isPassword)
+        {
+            state |= UiState.Password;
+        }
+
+        // Pattern properties return a default value (not "unsupported") when the element lacks
+        // the pattern, so read them only when the pattern is actually there.
+        if (AsBool(e, UiaPropertyIds.IsSelectionItemPatternAvailable) && AsBool(e, UiaPropertyIds.SelectionItemIsSelected))
+        {
+            state |= UiState.Selected;
+        }
+
+        if (AsBool(e, UiaPropertyIds.IsTogglePatternAvailable))
+        {
+            state |= AsInt(Get(e, UiaPropertyIds.ToggleState)) switch
+            {
+                0 => UiState.Unchecked,
+                1 => UiState.Checked,
+                2 => UiState.Indeterminate,
+                _ => UiState.None,
+            };
+        }
+
+        if (AsBool(e, UiaPropertyIds.IsExpandCollapsePatternAvailable))
+        {
+            state |= AsInt(Get(e, UiaPropertyIds.ExpandCollapseState)) switch
+            {
+                0 => UiState.Collapsed,
+                1 or 2 => UiState.Expanded,
+                _ => UiState.None,
+            };
+        }
+
+        string? value = null;
+        if (AsBool(e, UiaPropertyIds.IsValuePatternAvailable))
+        {
+            value = isPassword ? null : Get(e, UiaPropertyIds.ValueValue) as string;
+
+            // Read-only is only worth tokens on edit boxes; documents and text are routinely read-only.
+            if (role == "edit" && AsBool(e, UiaPropertyIds.ValueIsReadOnly))
+            {
+                state |= UiState.ReadOnly;
+            }
+        }
+
+        return new UiNode(
+            id,
+            role,
+            Get(e, UiaPropertyIds.Name) as string ?? string.Empty,
+            value,
+            Get(e, UiaPropertyIds.AutomationId) as string is { Length: > 0 } aid ? aid : null,
+            ToRect(Get(e, UiaPropertyIds.BoundingRectangle)),
+            state,
+            children);
+    }
+
+    private object? Get(IUIAutomationElement e, int propertyId)
+    {
+        try
+        {
+            var v = e.GetCachedPropertyValue(propertyId);
+            return ReferenceEquals(v, _notSupported) ? null : v;
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            return null;
+        }
+    }
+
+    private bool AsBool(IUIAutomationElement e, int propertyId) => Get(e, propertyId) is true;
+
+    private static int? AsInt(object? v) => v is int i ? i : null;
+
+    private static PixelRect ToRect(object? v) =>
+        v is double[] { Length: 4 } r && !double.IsInfinity(r[0])
+            ? new PixelRect((int)r[0], (int)r[1], (int)r[2], (int)r[3])
+            : default;
+
+    private static string ProcessName(int pid)
+    {
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            return p.ProcessName;
+        }
+        catch (ArgumentException)
+        {
+            return "unknown";
+        }
+        catch (InvalidOperationException)
+        {
+            return "unknown";
+        }
+    }
+}

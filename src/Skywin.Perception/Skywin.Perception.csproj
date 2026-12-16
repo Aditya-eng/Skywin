@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- COM interop for UI Automation (UIA3): cached subtree fetches, events, timeouts. -->
+    <PackageReference Include="Interop.UIAutomationClient" Version="10.19041.0" />
+    <!-- GDI+ for drawing set-of-marks labels and JPEG/PNG encoding. Windows-only, which is fine here. -->
+    <PackageReference Include="System.Drawing.Common" Version="10.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Skywin.Tests" />
+  </ItemGroup>
+
+</Project>
