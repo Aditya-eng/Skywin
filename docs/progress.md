@@ -2,6 +2,21 @@
 
 Handoff notes so work can stop and resume cleanly. Newest first.
 
+## 2026-12-17 · M8 local models, event-driven waits: done; realtime "live mode": not done
+
+What works
+- **Tool schema change** (`ToolCatalog`): `wait` gains `until_text`. It re-reads the screen only when UI Automation reports a change and returns as soon as an element's name or value contains the text (case-insensitive), with what changed while waiting; error result on timeout (default 10 s, max 30 s). Replaces "sleep and look again" for page loads, dialogs and downloads.
+- **Local models**: Settings → "Find local models" probes Ollama (11434), LM Studio (1234), llama.cpp (8080) and vLLM (8000) on localhost in parallel (1.5 s timeout each) via `/v1/models`; picking one fills provider, base URL and model. The OpenAI-compatible adapter (M4) does the rest; screenshots go only to models marked as taking images.
+- **Per-app memory**: `AppMemory` + `remember` tool (since M4); notes are offered at the start of a task in that app; "Forget app notes" in the panel.
+- 128 unit tests.
+
+Not done
+- A realtime "live mode" (audio + video frames in, tool calls out, over a WebSocket session) is not implemented. Anthropic has no realtime session API; an OpenAI Realtime adapter would be a separate, sizeable piece and would send screen frames continuously, which conflicts with the privacy defaults. Skywin's "live" feel comes instead from streaming tool calls run as soon as each is complete, UI Automation text instead of images, diffs instead of full screens, and event-driven waits.
+- Not tried against a real local model server (none installed here); detection and the adapter are tested against fake HTTP handlers.
+
+Next step
+1. M9: `bench/Skywin.Tasks` task-suite runner (scripted and live-model modes, time + success), `dotnet publish` self-contained zip script, winget manifest template, CI workflow (needs the `workflow` scope on the GitHub token to push), README rewrite.
+
 ## 2026-12-17 · M6 overlay + teaching mode: done; M7 review gates / injection / per-app policy: done
 
 What works

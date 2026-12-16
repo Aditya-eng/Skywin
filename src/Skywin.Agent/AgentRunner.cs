@@ -304,14 +304,7 @@ public sealed class AgentRunner
                     return (new ToolResult(call.Id, windows.Count == 0 ? "no windows open" : list), null);
 
                 case ToolCatalog.Wait:
-                    var seconds = Math.Clamp(args.OptionalDouble("seconds") ?? 2, 0.1, 10);
-                    var changed = await _observer.WaitForChangeAsync(TimeSpan.FromSeconds(seconds), ct).ConfigureAwait(false);
-                    if (changed)
-                    {
-                        await _observer.WaitForSettleAsync(TimeSpan.FromMilliseconds(150), TimeSpan.FromSeconds(2), ct).ConfigureAwait(false);
-                    }
-
-                    return (new ToolResult(call.Id, changed ? "the screen changed" : "no change within the time limit"), null);
+                    return (await WaitAsync(call, args, ct).ConfigureAwait(false), null);
 
                 case ToolCatalog.Annotate:
                     _host.Annotate(ResolveAnnotation(args));
@@ -350,6 +343,55 @@ public sealed class AgentRunner
         {
             return (Error(call, ex.Message), null);
         }
+    }
+
+    private async Task<ToolResult> WaitAsync(ToolCall call, ToolArgs args, CancellationToken ct)
+    {
+        var until = args.OptionalString("until_text");
+        var seconds = Math.Clamp(args.OptionalDouble("seconds") ?? (until is null ? 2 : 10), 0.1, 30);
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(seconds);
+
+        if (until is null)
+        {
+            var changed = await _observer.WaitForChangeAsync(TimeSpan.FromSeconds(seconds), ct).ConfigureAwait(false);
+            if (changed)
+            {
+                await _observer.WaitForSettleAsync(TimeSpan.FromMilliseconds(150), TimeSpan.FromSeconds(2), ct).ConfigureAwait(false);
+            }
+
+            return new ToolResult(call.Id, changed ? "the screen changed" : "no change within the time limit");
+        }
+
+        // Event-driven: re-read only when UIA reports a change, so a slow page costs nothing while idle.
+        var changes = new List<string>();
+        while (true)
+        {
+            var obs = await Task.Run(() => _observer.Observe(), ct).ConfigureAwait(false);
+            if (obs is not null && !(obs.IsDiff && obs.Text.Contains("(no visible change)", StringComparison.Ordinal)))
+            {
+                changes.Add(obs.Text);
+            }
+
+            if (obs?.Snapshot.Root.DescendantsAndSelf().FirstOrDefault(n =>
+                    n.Name.Contains(until, StringComparison.OrdinalIgnoreCase) || (n.Value?.Contains(until, StringComparison.OrdinalIgnoreCase) ?? false)) is { } hit)
+            {
+                return new ToolResult(call.Id, $"found \"{until}\" in #{hit.Id} {hit.Role}" + Tail(changes));
+            }
+
+            var left = deadline - DateTime.UtcNow;
+            if (left <= TimeSpan.Zero)
+            {
+                return new ToolResult(call.Id, $"\"{until}\" did not appear within {seconds:0.#}s" + Tail(changes), IsError: true);
+            }
+
+            if (await _observer.WaitForChangeAsync(left, ct).ConfigureAwait(false))
+            {
+                await _observer.WaitForSettleAsync(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
+            }
+        }
+
+        static string Tail(List<string> changes) =>
+            changes.Count == 0 ? string.Empty : "\nWhile waiting:\n" + string.Join('\n', changes.TakeLast(2));
     }
 
     private Annotation ResolveAnnotation(ToolArgs args)

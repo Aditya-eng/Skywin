@@ -79,7 +79,7 @@ public static class ToolCatalog
         T(Open, "Open a file, folder or web URL with its default app.", P(("target", Str("Path or URL"))), ["target"]),
         T(Look, "Get a screenshot of the current window with element ids drawn on it. Use when the text view is not enough.", P(), []),
         T(ListWindows, "List open windows (app and title).", P(), []),
-        T(Wait, "Wait for the screen to change, up to the given seconds (max 10).", P(("seconds", Num("Seconds to wait at most"))), []),
+        T(Wait, "Wait for the screen to change, or with until_text until some element's text or value contains it (page loaded, dialog shown, download finished). Returns what changed. Never sleeps blindly.", P(("seconds", Num("Seconds to wait at most (max 30; default 2, or 10 with until_text)")), ("until_text", Str("Optional: stop as soon as an element on screen contains this text (case-insensitive)"))), []),
         T(Annotate, "Draw on screen for the user without acting: circle or box an element, an arrow to it, or a short label. Use to teach or point things out.",
             P(("shape", Enum("Shape", "circle", "box", "arrow", "label")), ("id", Int("Element to mark")), ("x", Int("Screen x")), ("y", Int("Screen y")),
               ("text", Str("Short label shown next to the mark"))), ["shape"]),

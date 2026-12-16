@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using Skywin.Agent;
 using Skywin.Core;
+using Skywin.Providers;
 
 namespace Skywin.App;
 
@@ -27,6 +28,8 @@ internal sealed class SettingsWindow : Window
     private readonly TextBox _blocked = MultiLine();
     private readonly TextBox _review = MultiLine();
     private readonly SkywinSettings _original;
+    private readonly ComboBox _local = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 4, 0, 0) };
+    private readonly TextBlock _localState = new() { FontSize = 11, Foreground = Brushes.Gray, TextWrapping = TextWrapping.Wrap };
 
     public SettingsWindow(Window owner, SkywinSettings settings)
     {
@@ -72,6 +75,20 @@ internal sealed class SettingsWindow : Window
         Add("Model provider", _provider);
         Add("Model", _model);
         Add("Base URL (OpenAI-compatible only, e.g. http://localhost:11434/v1)", _baseUrl);
+        var detect = new Button { Content = "Find local models (Ollama, LM Studio, llama.cpp)", Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 6, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+        detect.Click += async (_, _) => await DetectAsync(detect);
+        _local.SelectionChanged += (_, _) =>
+        {
+            if (_local.SelectedItem is ComboBoxItem { Tag: LocalModel m })
+            {
+                _provider.SelectedItem = "openai-compatible";
+                _baseUrl.Text = m.BaseUrl.ToString().TrimEnd('/');
+                _model.Text = m.Model;
+            }
+        };
+        panel.Children.Add(detect);
+        panel.Children.Add(_local);
+        panel.Children.Add(_localState);
         Add("Effort (Anthropic)", _effort);
         Add("API key (leave empty to keep the stored one)", _key);
         panel.Children.Add(_keyState);
@@ -94,6 +111,31 @@ internal sealed class SettingsWindow : Window
 
     /// <summary>The saved settings, when the user pressed Save.</summary>
     public SkywinSettings? Result { get; private set; }
+
+    private async Task DetectAsync(Button button)
+    {
+        button.IsEnabled = false;
+        _localState.Text = "Looking on this PC…";
+        try
+        {
+            using var http = new System.Net.Http.HttpClient();
+            var found = await LocalModels.DetectAsync(http, default);
+            _local.Items.Clear();
+            foreach (var m in found)
+            {
+                _local.Items.Add(new ComboBoxItem { Content = $"{m.Server} · {m.Model}", Tag = m });
+            }
+
+            _local.Visibility = found.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            _localState.Text = found.Count > 0
+                ? $"Found {found.Count} model(s). Pick one. Vision models (e.g. Qwen-VL) can also use screenshots; small models may struggle with long tasks."
+                : "No local model server found on the usual ports. Start Ollama or LM Studio, or enter a base URL.";
+        }
+        finally
+        {
+            button.IsEnabled = true;
+        }
+    }
 
     private void ShowKeyState()
     {

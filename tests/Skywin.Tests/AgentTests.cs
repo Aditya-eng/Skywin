@@ -223,6 +223,31 @@ public sealed class AgentDesktopTests : IDisposable
     }
 
     [Fact]
+    public async Task Wait_until_text_returns_when_it_appears_and_errors_when_it_does_not()
+    {
+        var model = new ScriptedProvider(
+            t =>
+            {
+                // Simulate a slow app: the text shows up 600 ms after the agent starts waiting.
+                _ = Task.Delay(600).ContinueWith(_ => _w.Ui(() => _w.TextBox.Text = "Download complete"), TaskScheduler.Default);
+                return [ScriptedProvider.Call(ToolCatalog.Wait, new { until_text = "download COMPLETE", seconds = 5 })];
+            },
+            _ => [ScriptedProvider.Call(ToolCatalog.Wait, new { until_text = "never shows up", seconds = 0.5 })],
+            _ => [ScriptedProvider.Call(ToolCatalog.Done, new { summary = "ok" })]);
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        await Runner(model).RunAsync("wait for the download", "s7", default).WaitAsync(Limit);
+
+        var found = model.Log.Results[0];
+        Assert.False(found.IsError, found.Text);
+        Assert.StartsWith("found \"download COMPLETE\" in #", found.Text, StringComparison.Ordinal);
+        Assert.Contains("Download complete", found.Text, StringComparison.Ordinal);
+        Assert.True(model.Log.Results[1].IsError);
+        Assert.Contains("did not appear within 0.5s", model.Log.Results[1].Text, StringComparison.Ordinal);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(4), "waited for the change, not the full timeout");
+    }
+
+    [Fact]
     public async Task Text_only_reply_ends_the_task()
     {
         var model = new ScriptedProvider();

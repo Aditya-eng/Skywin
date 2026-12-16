@@ -131,3 +131,29 @@ public class ChatCompletionsProviderTests
         Assert.Equal("integer", second.RootElement.GetProperty("tools")[0].GetProperty("function").GetProperty("parameters").GetProperty("properties").GetProperty("id").GetProperty("type").GetString());
     }
 }
+
+public class LocalModelsTests
+{
+    private sealed class PortHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            request.RequestUri!.Port switch
+            {
+                11434 => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"object":"list","data":[{"id":"qwen2.5vl:7b"},{"id":"llama3.2:3b"}]}""") }),
+                1234 => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("not json") }),
+                8080 => throw new HttpRequestException("connection refused"),
+                _ => Task.Delay(Timeout.Infinite, cancellationToken).ContinueWith<HttpResponseMessage>(_ => throw new OperationCanceledException(), TaskScheduler.Default),
+            };
+    }
+
+    [Fact]
+    public async Task Finds_models_and_ignores_dead_or_odd_servers()
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var found = await LocalModels.DetectAsync(new HttpClient(new PortHandler()), default);
+        Assert.Equal(["qwen2.5vl:7b", "llama3.2:3b"], found.Select(m => m.Model));
+        Assert.All(found, m => Assert.Equal("Ollama", m.Server));
+        Assert.Equal("http://localhost:11434/v1", found[0].BaseUrl.ToString().TrimEnd('/'));
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), "a hanging server must not stall detection");
+    }
+}
