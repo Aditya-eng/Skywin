@@ -47,7 +47,13 @@ public static class WindowControl
             }
         }
 
-        return false;
+        // Last resort when a window we may not send input to (e.g. an elevated helper) holds the
+        // foreground: restoring a minimized window activates it without needing an input event.
+        ShowWindow(hwnd, SW_MINIMIZE);
+        ShowWindow(hwnd, SW_RESTORE);
+        SetForegroundWindow(hwnd);
+        await Task.Delay(120, ct).ConfigureAwait(false);
+        return InputInjector.ForegroundRoot() == hwnd;
     }
 
     /// <summary>Asks a window to close (the app may prompt to save).</summary>
