@@ -70,9 +70,18 @@ public sealed class OverlayDesktopTests(TestWindowFixture fixture)
         });
         await Task.Delay(400);
 
-        // Hit testing must pass through the overlay to the window underneath.
+        // Hit testing must pass through the overlay to the window underneath. Another app can pop
+        // above the test window on a machine in use, so re-take the foreground before giving up.
         var (cx, cy) = (b.X + (b.Width / 2), b.Y + (b.Height / 2));
-        Assert.Equal(w.Handle, WindowList.RootAt(cx, cy));
+        var hit = WindowList.RootAt(cx, cy);
+        for (var attempt = 0; attempt < 3 && hit != w.Handle; attempt++)
+        {
+            await w.TakeForegroundAsync();
+            await Task.Delay(200);
+            hit = WindowList.RootAt(cx, cy);
+        }
+
+        Assert.True(hit == w.Handle, $"expected the test window under the overlay, found a window of {WindowList.ProcessOf(hit)} (\"{WindowList.Title(hit)}\")");
 
         return PinkPixels(ScreenCapture.Capture(b));
     }
