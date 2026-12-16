@@ -8,7 +8,7 @@ What works
 - **Task suite** (`bench/Skywin.Tasks`): five tasks, each in its own throwaway window (form fill + submit with review, list pick, slow download with `wait until_text`, type + Ctrl+S, mouse click). Runs with the real safety controller (Esc Esc, takeover pause) and auto-approves reviews (counted). `--scripted` uses a perfect oracle model to measure Skywin's own overhead; without it, the model from settings. Options `--only`, `--runs`, `--settings`.
 - **Result (scripted, dev laptop)**: 15/15 runs succeeded, 0.33 s per turn, median 0.45 s per task; the slow-download task finishes 0.4 s after the app's 1.5 s delay.
 - **Packaging**: version 0.1.0 in `Directory.Build.props`; `scripts/publish.ps1` makes a self-contained, ReadyToRun build and zip (`artifacts/Skywin-0.1.0-win-x64.zip`, ~86 MB, plus `.sha256`). The published build was launched and its panel came up in 0.6 s. winget manifest templates and steps in `packaging/winget`.
-- **CI**: `.github/workflows/ci.yml` builds and runs the headless test subset (`Category!=Desktop&Category!=Model&Category!=Speech`, 99 tests) on windows-latest.
+- **CI**: `packaging/github-actions/ci.yml` builds and runs the headless test subset (`Category!=Desktop&Category!=Model&Category!=Speech`, 99 tests) on windows-latest. Not active yet: GitHub refused the push because the token lacks the `workflow` scope; `packaging/github-actions/README.md` has the three commands to enable it.
 - **README** rewritten: features, safety, models, install, build, benchmarks, limits.
 
 Fixes found by the benchmark

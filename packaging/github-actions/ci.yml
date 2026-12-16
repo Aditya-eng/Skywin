@@ -1,0 +1,19 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet build -c Release
+      # Desktop tests install real input hooks and inject input; Model tests download Whisper;
+      # Speech tests need an installed Windows voice.
+      - run: dotnet test -c Release --no-build --filter "Category!=Desktop&Category!=Model&Category!=Speech"
