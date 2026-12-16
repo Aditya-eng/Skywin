@@ -25,7 +25,12 @@
 
             <!-- Goal -->
             <TextBlock Margin="0,16,0,4" Text="What should Skywin do?" />
-            <TextBox x:Name="GoalBox" Padding="6,4" TextWrapping="Wrap" AcceptsReturn="False" KeyDown="OnGoalKeyDown" MaxHeight="90" VerticalScrollBarVisibility="Auto" />
+            <DockPanel>
+                <Button x:Name="MicButton" DockPanel.Dock="Right" Margin="6,0,0,0" Padding="10,3" Content="🎤 Talk" Click="OnMic"
+                        ToolTip="Speak a task (Ctrl+Alt+Space). Speech is recognised on this PC." />
+                <TextBox x:Name="GoalBox" Padding="6,4" TextWrapping="Wrap" AcceptsReturn="False" KeyDown="OnGoalKeyDown" MaxHeight="90" VerticalScrollBarVisibility="Auto" />
+            </DockPanel>
+            <TextBlock x:Name="VoiceText" Margin="0,3,0,0" Foreground="#757575" FontSize="11" TextWrapping="Wrap" Visibility="Collapsed" />
 
             <!-- Redirect during a task -->
             <DockPanel x:Name="RedirectRow" Margin="0,6,0,0" Visibility="Collapsed">

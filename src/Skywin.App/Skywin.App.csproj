@@ -6,6 +6,7 @@
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
@@ -18,6 +19,7 @@
     <ProjectReference Include="..\Skywin.Core\Skywin.Core.csproj" />
     <ProjectReference Include="..\Skywin.Safety\Skywin.Safety.csproj" />
     <ProjectReference Include="..\Skywin.Agent\Skywin.Agent.csproj" />
+    <ProjectReference Include="..\Skywin.Voice\Skywin.Voice.csproj" />
   </ItemGroup>
 
 </Project>

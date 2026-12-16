@@ -50,10 +50,10 @@ public sealed record SkywinSettings
     /// <summary>Apps where every action needs review (process names).</summary>
     public IReadOnlyList<string> ReviewApps { get; init; } = [];
 
-    /// <summary>Voice input on.</summary>
-    public bool Voice { get; init; }
+    /// <summary>Voice input on (Ctrl+Alt+Space and the mic button). The mic opens only when you press one.</summary>
+    public bool Voice { get; init; } = true;
 
-    /// <summary>Speak the agent's replies.</summary>
+    /// <summary>Speak the agent's replies when the task was started by voice.</summary>
     public bool SpeakReplies { get; init; } = true;
 
     /// <summary>Whisper model for local speech-to-text: tiny.en, base.en, small.en.</summary>

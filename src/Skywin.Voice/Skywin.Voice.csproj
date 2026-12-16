@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+  </PropertyGroup>
+
+  <!--
+    NAudio.Wasapi: microphone capture through WASAPI (the OS has no managed API for it).
+    Whisper.net (+ CPU runtime): local speech-to-text with whisper.cpp; audio never leaves the PC.
+    System.Speech: built-in Windows voices for spoken replies.
+  -->
+  <ItemGroup>
+    <PackageReference Include="NAudio.Wasapi" Version="3.3.0" />
+    <PackageReference Include="Whisper.net" Version="1.9.1" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
+    <PackageReference Include="System.Speech" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Skywin.Tests" />
+  </ItemGroup>
+
+</Project>

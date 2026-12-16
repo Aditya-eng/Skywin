@@ -10,6 +10,7 @@
     <Project Path="src/Skywin.Perception/Skywin.Perception.csproj" />
     <Project Path="src/Skywin.Providers/Skywin.Providers.csproj" />
     <Project Path="src/Skywin.Safety/Skywin.Safety.csproj" />
+    <Project Path="src/Skywin.Voice/Skywin.Voice.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Skywin.Tests/Skywin.Tests.csproj" />

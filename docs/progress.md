@@ -2,6 +2,26 @@
 
 Handoff notes so work can stop and resume cleanly. Newest first.
 
+## 2026-12-17 · M5 voice: done (with limits below)
+
+What works (`src/Skywin.Voice`, wired into the panel)
+- **Talk**: the 🎤 button or **Ctrl+Alt+Space** (global hotkey) listens for one utterance. The mic opens only then. Partial transcripts appear in the goal box as you speak; when you stop, the final text starts the task. Pressing again cancels.
+- **Mid-task redirect by voice**: pressing the hotkey during a task pauses it (human input); what you say goes to `AgentRunner.Redirect` and control goes back to Skywin.
+- **Local speech recognition**: Whisper.net (whisper.cpp) with tiny.en / base.en (default) / small.en, downloaded once after asking into `%LOCALAPPDATA%\Skywin\models`. Audio never leaves the PC.
+- **End of speech**: `EnergyVad`, 30 ms frames, 240 ms room calibration, adaptive noise floor, ends after 840 ms of quiet; 300 ms pre-roll so the first syllable isn't clipped.
+- **Spoken replies**: Windows voices (System.Speech) speak `say` messages and the final summary when the task was started by voice. Stop silences it.
+- WASAPI capture via NAudio 3.3's `WasapiRecorder`, downmixed and resampled to 16 kHz mono.
+- Measured (tiny.en, CPU): a 2.9 s sentence transcribed in 0.9 s; in the real-time pipeline test, the final text was ready about 0.4 s after the speech ended, with 3 growing partials on the way.
+- 124 unit tests (`Category=Model` tests download tiny.en, 75 MB, on first run; skip them with `--filter "Category!=Model"`). End-to-end script still passes.
+
+Limits (be clear about these)
+- Never tested with a physical microphone and a human voice from this session; the pipeline is tested by streaming synthesized speech in real time through the same code path (`IAudioSource`).
+- The energy detector is fine in a quiet room but not in noise. A neural VAD (Silero; whisper.cpp ships one) is the upgrade path.
+- No speculative start: partial transcripts are shown, but the agent starts when you stop talking, not mid-sentence as Skydive does. Pauses longer than 840 ms end the utterance.
+
+Next step
+1. M6 overlay: transparent click-through topmost window per monitor (excluded from screen capture) for dry-run previews, `annotate` marks and an "in control" banner; teaching mode uses it.
+
 ## 2026-12-17 · M4 step-mode agent: done (scripted model); M7 policy core: done
 
 What works

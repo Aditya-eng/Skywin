@@ -20,6 +20,9 @@ internal sealed class SettingsWindow : Window
     private readonly CheckBox _dryRun = new() { Content = "Dry run: show what would happen, never act" };
     private readonly CheckBox _teaching = new() { Content = "Teaching mode: point and explain instead of acting" };
     private readonly ComboBox _speed = Combo("instant", "fast", "natural");
+    private readonly CheckBox _voiceOn = new() { Content = "Voice input (Ctrl+Alt+Space or the Talk button; recognised on this PC)" };
+    private readonly CheckBox _speak = new() { Content = "Speak replies to spoken tasks" };
+    private readonly ComboBox _whisper = Combo("tiny.en", "base.en", "small.en");
     private readonly TextBox _reviewTimeout = new();
     private readonly TextBox _blocked = MultiLine();
     private readonly TextBox _review = MultiLine();
@@ -46,6 +49,9 @@ internal sealed class SettingsWindow : Window
         _dryRun.IsChecked = settings.DryRun;
         _teaching.IsChecked = settings.Teaching;
         _speed.SelectedItem = settings.MouseSpeed;
+        _voiceOn.IsChecked = settings.Voice;
+        _speak.IsChecked = settings.SpeakReplies;
+        _whisper.SelectedItem = settings.WhisperModel;
         _reviewTimeout.Text = settings.ReviewTimeoutSeconds.ToString(CultureInfo.InvariantCulture);
         _blocked.Text = string.Join(Environment.NewLine, settings.BlockedApps);
         _review.Text = string.Join(Environment.NewLine, settings.ReviewApps);
@@ -73,6 +79,9 @@ internal sealed class SettingsWindow : Window
         panel.Children.Add(Spaced(_dryRun));
         panel.Children.Add(Spaced(_teaching));
         Add("Mouse speed", _speed);
+        panel.Children.Add(Spaced(_voiceOn));
+        panel.Children.Add(Spaced(_speak));
+        Add("Speech model (bigger is more accurate, slower; downloaded once)", _whisper);
         Add("Seconds to wait on a review prompt before denying", _reviewTimeout);
         Add("Blocked apps (one process name per line)", _blocked);
         Add("Apps where every action needs your OK", _review);
@@ -118,6 +127,9 @@ internal sealed class SettingsWindow : Window
             DryRun = _dryRun.IsChecked == true,
             Teaching = _teaching.IsChecked == true,
             MouseSpeed = (string)_speed.SelectedItem,
+            Voice = _voiceOn.IsChecked == true,
+            SpeakReplies = _speak.IsChecked == true,
+            WhisperModel = (string)_whisper.SelectedItem,
             ReviewTimeoutSeconds = int.TryParse(_reviewTimeout.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var t) ? Math.Clamp(t, 5, 300) : 30,
             BlockedApps = Lines(_blocked),
             ReviewApps = Lines(_review),

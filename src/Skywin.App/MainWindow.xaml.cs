@@ -16,6 +16,7 @@ using Forms = System.Windows.Forms;
 namespace Skywin.App;
 
 /// <summary>Control panel: goal, status, start/pause/stop, model text and the local activity feed.</summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001", Justification = "Window is not IDisposable; voice and tray are disposed in Closed.")]
 public partial class MainWindow : Window, IAgentHost
 {
     private const int MaxActivityRows = 300;
@@ -25,6 +26,8 @@ public partial class MainWindow : Window, IAgentHost
     private readonly ScreenObserver _observer;
     private readonly AppMemory _memory;
     private readonly Forms.NotifyIcon _tray;
+    private readonly VoiceInput _voice;
+    private bool _spokenSession;
     private readonly string _settingsPath;
     private SkywinSettings _settings;
     private AgentRunner? _runner;
@@ -45,13 +48,20 @@ public partial class MainWindow : Window, IAgentHost
         _log.Appended += r => Dispatcher.BeginInvoke(() => AddActivity(r));
 
         _tray = CreateTray();
+        _voice = new VoiceInput(this);
+        _voice.HotkeyPressed += () => OnMic(this, new RoutedEventArgs());
         Loaded += (_, _) =>
         {
             PlaceBottomRight();
             ShowMode();
+            ApplyVoiceSetting();
             GoalBox.Focus();
         };
-        Closed += (_, _) => _tray.Dispose();
+        Closed += (_, _) =>
+        {
+            _voice.Dispose();
+            _tray.Dispose();
+        };
 
         // Rule 7: never act with the panel hidden.
         StateChanged += (_, _) =>
@@ -77,6 +87,10 @@ public partial class MainWindow : Window, IAgentHost
     {
         ModelText.Text += (ModelText.Text.Length > 0 ? "\n" : string.Empty) + "🗨 " + text;
         ModelScroll.ScrollToEnd();
+        if (_spokenSession && _settings.SpeakReplies)
+        {
+            _voice.Say(text);
+        }
     });
 
     /// <inheritdoc />
@@ -109,11 +123,13 @@ public partial class MainWindow : Window, IAgentHost
         if (e.Key == Key.Enter && StartButton.IsEnabled)
         {
             e.Handled = true;
-            OnStart(sender, e);
+            StartTask(spoken: false);
         }
     }
 
-    private void OnStart(object sender, RoutedEventArgs e)
+    private void OnStart(object sender, RoutedEventArgs e) => StartTask(spoken: false);
+
+    private void StartTask(bool spoken)
     {
         var goal = GoalBox.Text.Trim();
         if (goal.Length == 0)
@@ -121,6 +137,8 @@ public partial class MainWindow : Window, IAgentHost
             GoalBox.Focus();
             return;
         }
+
+        _spokenSession = spoken;
 
         IModelProvider provider;
         try
@@ -218,6 +236,77 @@ public partial class MainWindow : Window, IAgentHost
         _safety.Resume();
     }
 
+    private async void OnMic(object sender, RoutedEventArgs e)
+    {
+        if (!_settings.Voice)
+        {
+            return;
+        }
+
+        if (_voice.IsListening)
+        {
+            _voice.Cancel();
+            return;
+        }
+
+        // Pressing the hotkey during a task is human input, so the task is already paused: the
+        // spoken words become a redirect and control goes back to Skywin afterwards.
+        var during = _safety.State is SessionState.Running or SessionState.Paused;
+        VoiceText.Visibility = Visibility.Visible;
+        MicButton.Content = "■ Stop";
+        try
+        {
+            var text = await _voice.ListenAsync(
+                _settings.WhisperModel,
+                status => Dispatcher.BeginInvoke(() => VoiceText.Text = status),
+                partial =>
+                {
+                    if (during)
+                    {
+                        RedirectBox.Text = partial;
+                    }
+                    else
+                    {
+                        GoalBox.Text = partial;
+                    }
+                });
+            if (text is null)
+            {
+                return;
+            }
+
+            if (during && _runner is not null)
+            {
+                RedirectBox.Text = text;
+                OnRedirect(this, new RoutedEventArgs());
+            }
+            else if (!during)
+            {
+                GoalBox.Text = text;
+                StartTask(spoken: true);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or System.Net.Http.HttpRequestException or System.Runtime.InteropServices.COMException)
+        {
+            VoiceText.Text = "Voice error: " + ex.Message;
+        }
+        finally
+        {
+            MicButton.Content = "🎤 Talk";
+        }
+    }
+
+    private void ApplyVoiceSetting()
+    {
+        _voice.UnregisterHotkey();
+        MicButton.Visibility = _settings.Voice ? Visibility.Visible : Visibility.Collapsed;
+        if (_settings.Voice && !_voice.RegisterHotkey())
+        {
+            VoiceText.Visibility = Visibility.Visible;
+            VoiceText.Text = "Ctrl+Alt+Space is used by another app; use the Talk button.";
+        }
+    }
+
     private void OnPauseResume(object sender, RoutedEventArgs e)
     {
         if (_safety.State == SessionState.Paused)
@@ -230,7 +319,11 @@ public partial class MainWindow : Window, IAgentHost
         }
     }
 
-    private void OnStop(object sender, RoutedEventArgs e) => _safety.Stop("Stop button");
+    private void OnStop(object sender, RoutedEventArgs e)
+    {
+        _voice.StopSpeaking();
+        _safety.Stop("Stop button");
+    }
 
     private void OnSettings(object sender, RoutedEventArgs e)
     {
@@ -240,6 +333,7 @@ public partial class MainWindow : Window, IAgentHost
             updated.Save(_settingsPath);
             _settings = updated;
             ShowMode();
+            ApplyVoiceSetting();
         }
     }
 
