@@ -1,0 +1,388 @@
+using System.ComponentModel;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using Skywin.Core;
+using Skywin.Core.Models;
+using Skywin.Core.Tools;
+using Skywin.Perception;
+using Skywin.Perception.Uia;
+using Skywin.Perception.Windows;
+
+namespace Skywin.Actuation;
+
+/// <summary>Where an action is about to land, for the overlay to highlight.</summary>
+public sealed record ActionPreview(string Tool, PixelRect Target, string Label);
+
+/// <summary>Settings for <see cref="ActionExecutor"/>.</summary>
+public sealed record ExecutorOptions
+{
+    /// <summary>Wait this long without UI changes before reporting an action done.</summary>
+    public TimeSpan SettleQuiet { get; init; } = TimeSpan.FromMilliseconds(120);
+
+    /// <summary>Never wait longer than this for the UI to settle.</summary>
+    public TimeSpan SettleMax { get; init; } = TimeSpan.FromMilliseconds(1500);
+
+    /// <summary>How long a preview highlight shows before the action runs (0 = none).</summary>
+    public TimeSpan PreviewDelay { get; init; } = TimeSpan.Zero;
+
+    /// <summary>Points the agent must never click (default: anything on Skywin's own windows).</summary>
+    public Func<int, int, bool> IsBlockedPoint { get; init; } = (x, y) => WindowList.IsOwn(WindowList.RootAt(x, y));
+}
+
+/// <summary>
+/// Runs acting tools. Order for every call: validate arguments, resolve the target, risk policy
+/// (block or ask the user), safety checkpoint, preview, act, wait for the UI to settle.
+/// </summary>
+public sealed class ActionExecutor
+{
+    private readonly ScreenObserver _observer;
+    private readonly ISafetyGate _gate;
+    private readonly IRiskPolicy _policy;
+    private readonly IActionLog _log;
+    private readonly ExecutorOptions _options;
+    private readonly InputInjector _input = new();
+
+    /// <summary>Creates an executor.</summary>
+    public ActionExecutor(ScreenObserver observer, ISafetyGate gate, IRiskPolicy policy, IActionLog log, ExecutorOptions? options = null)
+    {
+        _observer = observer ?? throw new ArgumentNullException(nameof(observer));
+        _gate = gate ?? throw new ArgumentNullException(nameof(gate));
+        _policy = policy ?? throw new ArgumentNullException(nameof(policy));
+        _log = log ?? throw new ArgumentNullException(nameof(log));
+        _options = options ?? new ExecutorOptions();
+    }
+
+    /// <summary>Raised just before an action runs (or would run, in dry-run mode).</summary>
+    public event Action<ActionPreview>? Previewing;
+
+    /// <summary>When true, actions are previewed and logged but never performed.</summary>
+    public bool DryRun { get; set; }
+
+    /// <summary>Session id stamped on log entries.</summary>
+    public string? SessionId { get; set; }
+
+    /// <summary>Cursor travel style.</summary>
+    public MouseSpeed MouseSpeed
+    {
+        get => _input.Speed;
+        set => _input.Speed = value;
+    }
+
+    /// <summary>
+    /// Runs one acting tool call and describes the outcome for the model. Throws only
+    /// <see cref="OperationCanceledException"/> (the session stopped); every other failure becomes an error result.
+    /// </summary>
+    public async Task<ToolResult> ExecuteAsync(ToolCall call, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        if (!ToolCatalog.Acting.Contains(call.Name))
+        {
+            return new ToolResult(call.Id, $"\"{call.Name}\" is not an action tool", IsError: true);
+        }
+
+        try
+        {
+            var plan = await Task.Run(() => Plan(call.Name, new ToolArgs(call.Input), call), ct).ConfigureAwait(false);
+
+            var risk = _policy.Assess(plan.Context);
+            if (risk.Level == RiskLevel.Blocked)
+            {
+                _log.Append(ActionKind.Safety, "blocked", $"{plan.Summary}: {risk.Reason}", SessionId);
+                return new ToolResult(call.Id, $"Blocked by Skywin's safety policy: {risk.Reason}. Do not try to work around this; tell the user.", IsError: true);
+            }
+
+            if (risk.Level == RiskLevel.NeedsReview)
+            {
+                _log.Append(ActionKind.Safety, "review", $"{plan.Summary}: {risk.Reason}", SessionId);
+                var approved = await _gate.ReviewAsync(new ReviewRequest(plan.Summary, risk.Reason, plan.Context.App), ct).ConfigureAwait(false);
+                _log.Append(ActionKind.User, approved ? "approved" : "declined", plan.Summary, SessionId);
+                if (!approved)
+                {
+                    return new ToolResult(call.Id, "The user declined this action. Do not retry it; ask what they want instead.", IsError: true);
+                }
+            }
+
+            await _gate.CheckpointAsync(ct).ConfigureAwait(false);
+
+            Previewing?.Invoke(new ActionPreview(call.Name, plan.Highlight, plan.Summary));
+            if (DryRun)
+            {
+                _log.Append(ActionKind.Tool, call.Name, "dry run: " + plan.Summary, SessionId);
+                return new ToolResult(call.Id, $"Dry run: would {plan.Summary}. Nothing was changed.");
+            }
+
+            if (_options.PreviewDelay > TimeSpan.Zero)
+            {
+                await Task.Delay(_options.PreviewDelay, ct).ConfigureAwait(false);
+                await _gate.CheckpointAsync(ct).ConfigureAwait(false);
+            }
+
+            var outcome = await plan.Run(ct).ConfigureAwait(false);
+            _log.Append(ActionKind.Tool, call.Name, plan.LogDetail, SessionId);
+            await _observer.WaitForSettleAsync(_options.SettleQuiet, _options.SettleMax, ct).ConfigureAwait(false);
+            return new ToolResult(call.Id, outcome);
+        }
+        catch (Exception ex) when (ex is ToolArgumentException or FormatException or InvalidOperationException or COMException or Win32Exception or ArgumentException)
+        {
+            _log.Append(ActionKind.Tool, call.Name, "failed: " + ex.Message, SessionId);
+            return new ToolResult(call.Id, ex.Message, IsError: true);
+        }
+    }
+
+    private sealed record ActionPlan(ActionContext Context, string Summary, string LogDetail, PixelRect Highlight, Func<CancellationToken, Task<string>> Run);
+
+    private ActionPlan Plan(string tool, ToolArgs args, ToolCall call)
+    {
+        var obs = _observer.Last;
+        var window = obs?.Window;
+        var app = window?.ProcessName ?? "unknown";
+        var title = window?.Title ?? string.Empty;
+
+        UiNode? NodeArg(string name)
+        {
+            if (args.OptionalInt(name) is not { } id)
+            {
+                return null;
+            }
+
+            return _observer.Find(id) ?? throw new ToolArgumentException($"#{id} is not on the current screen; look again");
+        }
+
+        (int X, int Y, PixelRect Rect) PointArg(string idName, string xName, string yName, bool required = true)
+        {
+            if (NodeArg(idName) is { } node)
+            {
+                if (node.Bounds.IsEmpty)
+                {
+                    throw new ToolArgumentException($"#{node.Id} has no position on screen; try invoke or scroll it into view");
+                }
+
+                var (cx, cy) = node.Bounds.Center;
+                return (cx, cy, node.Bounds);
+            }
+
+            if (args.OptionalInt(xName) is { } x && args.OptionalInt(yName) is { } y)
+            {
+                return (x, y, new PixelRect(x - 12, y - 12, 24, 24));
+            }
+
+            if (!required && window is not null)
+            {
+                var (cx, cy) = window.Bounds.Center;
+                return (cx, cy, window.Bounds);
+            }
+
+            throw new ToolArgumentException($"give \"{idName}\" or both \"{xName}\" and \"{yName}\"");
+        }
+
+        void EnsureNotOwn(int x, int y)
+        {
+            if (_options.IsBlockedPoint(x, y))
+            {
+                throw new InvalidOperationException("that point is covered by the Skywin panel; use invoke/select, or scroll the target elsewhere");
+            }
+        }
+
+        ActionContext Ctx(UiNode? target, string? appOverride = null) =>
+            new(tool, call.Input, appOverride ?? app, title, target?.Role, target?.Name, target is not null && target.State.HasFlag(UiState.Password));
+
+        string Describe(UiNode? n) => n is null ? string.Empty : $" #{n.Id} {n.Role}{(n.Name.Length > 0 ? $" \"{Short(n.Name)}\"" : string.Empty)}";
+
+        switch (tool)
+        {
+            case ToolCatalog.Click:
+            {
+                var node = NodeArg("id");
+                var (x, y, rect) = PointArg("id", "x", "y");
+                var button = args.OptionalString("button") ?? "left";
+                var dbl = args.Bool("double");
+                var summary = $"{(dbl ? "double-" : string.Empty)}{(button == "left" ? string.Empty : button + "-")}click{Describe(node)} at {x},{y} in {app}";
+                return new ActionPlan(Ctx(node), summary, summary, rect, async ct =>
+                {
+                    EnsureNotOwn(x, y);
+                    await _input.ClickAsync(x, y, button, dbl, ct).ConfigureAwait(false);
+                    return "clicked";
+                });
+            }
+
+            case ToolCatalog.TypeText:
+            {
+                var text = args.Text("text");
+                var node = NodeArg("id");
+                var submit = args.Bool("submit");
+                var isPassword = node?.State.HasFlag(UiState.Password) == true;
+                var shown = isPassword ? "(hidden)" : $"\"{Short(text, 60)}\"";
+                var summary = $"type {shown}{(node is null ? string.Empty : " into" + Describe(node))}{(submit ? " and press Enter" : string.Empty)} in {app}";
+                var logDetail = $"{text.Length} chars{(node is null ? string.Empty : " into" + Describe(node))}{(submit ? " + Enter" : string.Empty)}";
+                return new ActionPlan(Ctx(node), summary, logDetail, node?.Bounds ?? window?.Bounds ?? default, async ct =>
+                {
+                    var hwnd = await FocusTargetAsync(ct).ConfigureAwait(false);
+                    if (node is not null && _observer.Actions.Focus(node.Id) is not null)
+                    {
+                        // No UIA focus support: click into the element instead.
+                        var (x, y) = node.Bounds.Center;
+                        EnsureNotOwn(x, y);
+                        await _input.ClickAsync(x, y, "left", false, ct).ConfigureAwait(false);
+                    }
+
+                    await InputInjector.TypeTextAsync(text, hwnd, ct).ConfigureAwait(false);
+                    if (submit)
+                    {
+                        InputInjector.PressChord([0x0D]);
+                    }
+
+                    return $"typed {text.Length} characters{(submit ? " and pressed Enter" : string.Empty)}";
+                });
+            }
+
+            case ToolCatalog.PressKeys:
+            {
+                var chord = args.Text("keys");
+                var keys = KeyNames.Parse(chord);
+                var repeat = Math.Clamp(args.OptionalInt("repeat") ?? 1, 1, 20);
+                var summary = $"press {chord}{(repeat > 1 ? $" x{repeat}" : string.Empty)} in {app}";
+                return new ActionPlan(Ctx(null), summary, summary, window?.Bounds ?? default, async ct =>
+                {
+                    await FocusTargetAsync(ct).ConfigureAwait(false);
+                    for (var i = 0; i < repeat; i++)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        InputInjector.PressChord(keys);
+                        if (repeat > 1)
+                        {
+                            await Task.Delay(30, ct).ConfigureAwait(false);
+                        }
+                    }
+
+                    return "pressed " + chord;
+                });
+            }
+
+            case ToolCatalog.Scroll:
+            {
+                var node = NodeArg("id");
+                var (x, y, rect) = PointArg("id", "x", "y", required: false);
+                var dir = args.Text("direction");
+                var amount = Math.Clamp(args.OptionalInt("amount") ?? 3, 1, 30);
+                var (down, right) = dir switch
+                {
+                    "up" => (-amount, 0),
+                    "down" => (amount, 0),
+                    "left" => (0, -amount),
+                    "right" => (0, amount),
+                    _ => throw new ToolArgumentException("direction must be up, down, left or right"),
+                };
+                var summary = $"scroll {dir} {amount}{Describe(node)} in {app}";
+                return new ActionPlan(Ctx(node), summary, summary, rect, async ct =>
+                {
+                    EnsureNotOwn(x, y);
+                    await _input.ScrollAsync(x, y, down, right, ct).ConfigureAwait(false);
+                    return $"scrolled {dir}";
+                });
+            }
+
+            case ToolCatalog.Drag:
+            {
+                var (x1, y1, r1) = PointArg("from_id", "from_x", "from_y");
+                var (x2, y2, _) = PointArg("to_id", "to_x", "to_y");
+                var summary = $"drag from {x1},{y1} to {x2},{y2} in {app}";
+                return new ActionPlan(Ctx(NodeArg("from_id")), summary, summary, r1, async ct =>
+                {
+                    EnsureNotOwn(x1, y1);
+                    EnsureNotOwn(x2, y2);
+                    await _input.DragAsync(x1, y1, x2, y2, ct).ConfigureAwait(false);
+                    return "dragged";
+                });
+            }
+
+            case ToolCatalog.Invoke or ToolCatalog.Toggle or ToolCatalog.Select or ToolCatalog.Expand or ToolCatalog.Collapse:
+            {
+                var node = NodeArg("id") ?? throw new ToolArgumentException("missing \"id\"");
+                var summary = $"{tool}{Describe(node)} in {app}";
+                return new ActionPlan(Ctx(node), summary, summary, node.Bounds, _ => Task.FromResult(Done(tool switch
+                {
+                    ToolCatalog.Invoke => _observer.Actions.Invoke(node.Id),
+                    ToolCatalog.Toggle => _observer.Actions.Toggle(node.Id),
+                    ToolCatalog.Select => _observer.Actions.Select(node.Id),
+                    ToolCatalog.Expand => _observer.Actions.Expand(node.Id),
+                    _ => _observer.Actions.Collapse(node.Id),
+                }, tool + "d")));
+            }
+
+            case ToolCatalog.SetValue:
+            {
+                var node = NodeArg("id") ?? throw new ToolArgumentException("missing \"id\"");
+                var text = args.Text("text");
+                var isPassword = node.State.HasFlag(UiState.Password);
+                var summary = $"set{Describe(node)} to {(isPassword ? "(hidden)" : $"\"{Short(text, 60)}\"")} in {app}";
+                return new ActionPlan(Ctx(node), summary, $"set{Describe(node)} ({text.Length} chars)", node.Bounds,
+                    _ => Task.FromResult(Done(_observer.Actions.SetValue(node.Id, text), "value set")));
+            }
+
+            case ToolCatalog.FocusWindow:
+            {
+                var query = args.Text("query");
+                var target = WindowControl.Find(query) ?? throw new InvalidOperationException($"no open window matches \"{query}\"; try list_windows or launch");
+                var summary = $"bring \"{Short(target.Title)}\" ({target.ProcessName}) to the front";
+                return new ActionPlan(Ctx(null, target.ProcessName), summary, summary, target.Bounds, async ct =>
+                    await WindowControl.FocusAsync(target.Handle, ct).ConfigureAwait(false)
+                        ? $"\"{target.Title}\" is now in front"
+                        : throw new InvalidOperationException("Windows refused to switch windows; try clicking the window"));
+            }
+
+            case ToolCatalog.CloseWindow:
+            {
+                var query = args.OptionalString("query");
+                var target = query is null ? window : WindowControl.Find(query);
+                if (target is null)
+                {
+                    throw new InvalidOperationException(query is null ? "no window to close" : $"no open window matches \"{query}\"");
+                }
+
+                var summary = $"close \"{Short(target.Title)}\" ({target.ProcessName})";
+                return new ActionPlan(Ctx(null, target.ProcessName), summary, summary, target.Bounds, _ =>
+                {
+                    WindowControl.Close(target.Handle);
+                    return Task.FromResult("asked the window to close");
+                });
+            }
+
+            case ToolCatalog.Launch or ToolCatalog.Open:
+            {
+                var target = args.Text(tool == ToolCatalog.Launch ? "app" : "target");
+                var summary = $"{(tool == ToolCatalog.Launch ? "start" : "open")} {Short(target, 80)}";
+                return new ActionPlan(Ctx(null, target), summary, summary, default, async ct =>
+                {
+                    var w = await WindowControl.ShellOpenAsync(target, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
+                    if (w is not null)
+                    {
+                        await WindowControl.FocusAsync(w.Handle, ct).ConfigureAwait(false);
+                        _observer.Reset();
+                        return $"opened; new window \"{w.Title}\" ({w.ProcessName})";
+                    }
+
+                    return "started; no new window appeared yet (it may reuse an existing window or still be loading)";
+                });
+            }
+
+            default:
+                throw new ToolArgumentException($"unknown tool \"{tool}\"");
+        }
+    }
+
+    private async Task<nint> FocusTargetAsync(CancellationToken ct)
+    {
+        var window = _observer.Last?.Window ?? throw new InvalidOperationException("no target window; look at the screen first");
+        if (!await WindowControl.FocusAsync(window.Handle, ct).ConfigureAwait(false))
+        {
+            throw new InvalidOperationException($"could not bring \"{window.Title}\" to the front; nothing was typed");
+        }
+
+        return window.Handle;
+    }
+
+    private static string Done(string? error, string success) => error is null ? success : throw new InvalidOperationException(error);
+
+    private static string Short(string s, int max = 40) =>
+        s.Length <= max ? s : string.Create(CultureInfo.InvariantCulture, $"{s[..max]}…");
+}

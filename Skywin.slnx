@@ -3,9 +3,11 @@
     <Project Path="bench/Skywin.Bench/Skywin.Bench.csproj" />
   </Folder>
   <Folder Name="/src/">
+    <Project Path="src/Skywin.Actuation/Skywin.Actuation.csproj" />
     <Project Path="src/Skywin.App/Skywin.App.csproj" />
     <Project Path="src/Skywin.Core/Skywin.Core.csproj" />
     <Project Path="src/Skywin.Perception/Skywin.Perception.csproj" />
+    <Project Path="src/Skywin.Providers/Skywin.Providers.csproj" />
     <Project Path="src/Skywin.Safety/Skywin.Safety.csproj" />
   </Folder>
   <Folder Name="/tests/">

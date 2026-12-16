@@ -40,6 +40,8 @@ public sealed class UiaTreeReader
     private readonly ReaderOptions _options;
     private readonly object _notSupported;
     private readonly HashSet<nint> _seen = [];
+    private Dictionary<int, IUIAutomationElement> _live = [];
+    private Dictionary<int, IUIAutomationElement> _building = [];
 
     /// <summary>Creates a reader that assigns ids through <paramref name="registry"/>.</summary>
     public UiaTreeReader(ElementRegistry registry, ReaderOptions? options = null)
@@ -62,6 +64,15 @@ public sealed class UiaTreeReader
         _request.TreeFilter = _options.SkipOffscreen
             ? _uia.CreateAndCondition(_uia.ControlViewCondition, _uia.CreatePropertyCondition(UiaPropertyIds.IsOffscreen, false))
             : _uia.ControlViewCondition;
+    }
+
+    /// <summary>Live UIA element for an id from the most recent snapshot.</summary>
+    public bool TryGetElement(int id, out IUIAutomationElement element)
+    {
+        lock (_seen)
+        {
+            return _live.TryGetValue(id, out element!);
+        }
     }
 
     /// <summary>The underlying automation object, for watchers that share it.</summary>
@@ -105,8 +116,13 @@ public sealed class UiaTreeReader
     {
         var sw = Stopwatch.StartNew();
         var element = _uia.ElementFromHandleBuildCache(hwnd, _request);
+        _building = [];
         var root = Convert(element, 0);
         sw.Stop();
+        lock (_seen)
+        {
+            _live = _building;
+        }
 
         var pid = AsInt(element.GetCachedPropertyValue(UiaPropertyIds.ProcessId)) ?? 0;
         return new UiSnapshot(root, ProcessName(pid), pid, sw.Elapsed);
@@ -116,6 +132,7 @@ public sealed class UiaTreeReader
     {
         // Assign the id before visiting children so parents get lower numbers than their children.
         var id = _registry.IdFor(Get(e, UiaPropertyIds.RuntimeId) as int[]);
+        _building[id] = e;
 
         var children = new List<UiNode>();
         if (depth < _options.MaxDepth)

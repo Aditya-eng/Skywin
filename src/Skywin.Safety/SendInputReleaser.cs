@@ -58,7 +58,8 @@ public sealed class SendInputReleaser : IInputReleaser
         }
     }
 
-    internal static bool IsExtendedKey(int vk) => vk switch
+    /// <summary>True for keys that need KEYEVENTF_EXTENDEDKEY (arrows, navigation block, right Ctrl/Alt, Win).</summary>
+    public static bool IsExtendedKey(int vk) => vk switch
     {
         0x21 or 0x22 or 0x23 or 0x24 => true, // PageUp, PageDown, End, Home
         0x25 or 0x26 or 0x27 or 0x28 => true, // arrows

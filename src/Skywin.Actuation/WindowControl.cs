@@ -1,0 +1,74 @@
+using System.Diagnostics;
+using Skywin.Perception.Windows;
+using static Skywin.Actuation.NativeInput;
+
+namespace Skywin.Actuation;
+
+/// <summary>Brings windows forward, closes them, and starts apps.</summary>
+public static class WindowControl
+{
+    /// <summary>Finds a window by title or process-name substring (front-most match wins).</summary>
+    public static WindowInfo? Find(string query)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(query);
+        var windows = WindowList.Visible();
+        return windows.FirstOrDefault(w => w.ProcessName.Equals(query, StringComparison.OrdinalIgnoreCase))
+            ?? windows.FirstOrDefault(w => w.Title.Contains(query, StringComparison.OrdinalIgnoreCase))
+            ?? windows.FirstOrDefault(w => w.ProcessName.Contains(query, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Makes a window the foreground window. Returns true when it is.</summary>
+    public static async Task<bool> FocusAsync(nint hwnd, CancellationToken ct)
+    {
+        if (InputInjector.ForegroundRoot() == hwnd)
+        {
+            return true;
+        }
+
+        if (IsIconic(hwnd))
+        {
+            ShowWindow(hwnd, SW_RESTORE);
+        }
+
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            InputInjector.UnlockForeground();
+            SetForegroundWindow(hwnd);
+            await Task.Delay(60, ct).ConfigureAwait(false);
+            if (InputInjector.ForegroundRoot() == hwnd)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Asks a window to close (the app may prompt to save).</summary>
+    public static void Close(nint hwnd) => PostMessageW(hwnd, WM_CLOSE, 0, 0);
+
+    /// <summary>
+    /// Starts an app or opens a file/URL through the shell, then waits up to
+    /// <paramref name="timeout"/> for a new window to appear. Returns it, or null.
+    /// </summary>
+    public static async Task<WindowInfo?> ShellOpenAsync(string target, TimeSpan timeout, CancellationToken ct)
+    {
+        var before = WindowList.Visible().Select(w => w.Handle).ToHashSet();
+        using (Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }))
+        {
+        }
+
+        var deadline = Stopwatch.StartNew();
+        while (deadline.Elapsed < timeout)
+        {
+            await Task.Delay(150, ct).ConfigureAwait(false);
+            var fresh = WindowList.Visible().FirstOrDefault(w => !before.Contains(w.Handle));
+            if (fresh is not null)
+            {
+                return fresh;
+            }
+        }
+
+        return null;
+    }
+}

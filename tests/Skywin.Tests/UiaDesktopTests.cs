@@ -12,6 +12,8 @@ public sealed class TestWindow : IDisposable
 
     public TestWindow()
     {
+        // Physical pixels everywhere, as in the app (its manifest is per-monitor DPI aware).
+        _ = SetProcessDpiAwarenessContext(-4);
         var ready = new ManualResetEventSlim();
         _thread = new Thread(() =>
         {
@@ -25,6 +27,7 @@ public sealed class TestWindow : IDisposable
                 ShowInTaskbar = false,
             };
             Button = new Button { Text = "Click me", Location = new(10, 10), Width = 100 };
+            Button.Click += (_, _) => Interlocked.Increment(ref _clicks);
             TextBox = new TextBox { Text = "hello", Location = new(10, 50), Width = 200, AccessibleName = "Greeting" };
             Password = new TextBox { Text = "secret", UseSystemPasswordChar = true, Location = new(10, 90), Width = 200, AccessibleName = "Password" };
             CheckBox = new CheckBox { Text = "Remember", Checked = true, Location = new(10, 130) };
@@ -38,6 +41,10 @@ public sealed class TestWindow : IDisposable
         ready.Wait(TimeSpan.FromSeconds(10));
         Handle = (nint)Form.Invoke(() => Form.Handle);
     }
+
+    private int _clicks;
+
+    public int Clicks => Volatile.Read(ref _clicks);
 
     public Form Form { get; private set; } = null!;
 
@@ -59,6 +66,9 @@ public sealed class TestWindow : IDisposable
         _thread.Join(TimeSpan.FromSeconds(5));
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool SetProcessDpiAwarenessContext(nint value);
+
     private sealed class QuietForm : Form
     {
         protected override bool ShowWithoutActivation => true;
@@ -66,7 +76,8 @@ public sealed class TestWindow : IDisposable
 }
 
 [Trait("Category", "Desktop")]
-public sealed class UiaDesktopTests : IClassFixture<TestWindowFixture>
+[Collection("Desktop")]
+public sealed class UiaDesktopTests
 {
     private readonly TestWindow _w;
     private readonly ITestOutputHelper _output;
@@ -160,3 +171,7 @@ public sealed class TestWindowFixture : IDisposable
 
     public void Dispose() => Window.Dispose();
 }
+
+/// <summary>Desktop tests share one window and never run in parallel (they move the real mouse and focus).</summary>
+[CollectionDefinition("Desktop", DisableParallelization = true)]
+public sealed class DesktopTestGroup : ICollectionFixture<TestWindowFixture>;

@@ -1,0 +1,129 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Skywin.Core.Models;
+
+namespace Skywin.Core.Tools;
+
+/// <summary>
+/// Every tool the model can call, in one place. Changing a tool here changes what the model
+/// sees: note it in docs/progress.md.
+/// </summary>
+public static class ToolCatalog
+{
+    // Acting tools (go through the safety gate and risk policy).
+    public const string Click = "click";
+    public const string TypeText = "type_text";
+    public const string PressKeys = "press_keys";
+    public const string Scroll = "scroll";
+    public const string Drag = "drag";
+    public const string Invoke = "invoke";
+    public const string SetValue = "set_value";
+    public const string Toggle = "toggle";
+    public const string Select = "select";
+    public const string Expand = "expand";
+    public const string Collapse = "collapse";
+    public const string FocusWindow = "focus_window";
+    public const string CloseWindow = "close_window";
+    public const string Launch = "launch";
+    public const string Open = "open";
+
+    // Perception and control tools (no side effects on the user's apps).
+    public const string Look = "look";
+    public const string ListWindows = "list_windows";
+    public const string Wait = "wait";
+    public const string Annotate = "annotate";
+    public const string ClearAnnotations = "clear_annotations";
+    public const string Say = "say";
+    public const string Remember = "remember";
+    public const string AskUser = "ask_user";
+    public const string Done = "done";
+
+    /// <summary>Tools that change something in the user's apps.</summary>
+    public static readonly IReadOnlySet<string> Acting = new HashSet<string>(StringComparer.Ordinal)
+    {
+        Click, TypeText, PressKeys, Scroll, Drag, Invoke, SetValue, Toggle, Select, Expand, Collapse,
+        FocusWindow, CloseWindow, Launch, Open,
+    };
+
+    /// <summary>Tools allowed in teaching mode (point and explain, never act).</summary>
+    public static readonly IReadOnlySet<string> TeachingSafe = new HashSet<string>(StringComparer.Ordinal)
+    {
+        Look, ListWindows, Wait, Annotate, ClearAnnotations, Say, AskUser, Done, Remember,
+    };
+
+    /// <summary>All tool definitions, in a fixed order (keeps the prompt cache stable).</summary>
+    public static IReadOnlyList<ToolSpec> All { get; } =
+    [
+        T(Click, "Click an element by id (preferred) or a screen point. Prefer invoke/toggle/select for buttons, checkboxes and list items when they work.",
+            P(("id", Int("Element id from the screen, e.g. 12 for #12")), ("x", Int("Screen x in pixels, only if there is no id")), ("y", Int("Screen y in pixels")),
+              ("button", Enum("Mouse button", "left", "right", "middle")), ("double", Bool("Double-click"))), []),
+        T(TypeText, "Type text at the keyboard focus. Give id to focus that element first. Use \\n for Enter only when you mean it.",
+            P(("text", Str("Text to type")), ("id", Int("Element to focus first")), ("submit", Bool("Press Enter afterwards"))), ["text"]),
+        T(PressKeys, "Press a key or chord, e.g. \"ctrl+s\", \"alt+f4\", \"enter\", \"ctrl+shift+t\", \"pagedown\".",
+            P(("keys", Str("Chord: modifiers and one key joined by +")), ("repeat", Int("Times to press, default 1"))), ["keys"]),
+        T(Scroll, "Scroll the mouse wheel over an element or point.",
+            P(("id", Int("Element to scroll over")), ("x", Int("Screen x")), ("y", Int("Screen y")),
+              ("direction", Enum("Direction", "up", "down", "left", "right")), ("amount", Int("Wheel notches, default 3"))), ["direction"]),
+        T(Drag, "Drag from one element or point to another with the left button.",
+            P(("from_id", Int("Start element")), ("from_x", Int("Start x")), ("from_y", Int("Start y")),
+              ("to_id", Int("End element")), ("to_x", Int("End x")), ("to_y", Int("End y"))), []),
+        T(Invoke, "Press a button, link or menu item directly (no mouse). Fast and reliable.", P(("id", Int("Element id"))), ["id"]),
+        T(SetValue, "Replace the whole text of an edit box directly (no typing).", P(("id", Int("Element id")), ("text", Str("New value"))), ["id", "text"]),
+        T(Toggle, "Flip a checkbox or toggle switch.", P(("id", Int("Element id"))), ["id"]),
+        T(Select, "Select a list item, tab or radio button.", P(("id", Int("Element id"))), ["id"]),
+        T(Expand, "Expand a combo box, tree item or menu.", P(("id", Int("Element id"))), ["id"]),
+        T(Collapse, "Collapse a combo box, tree item or menu.", P(("id", Int("Element id"))), ["id"]),
+        T(FocusWindow, "Bring a window to the front. Matches title or app name (case-insensitive substring).", P(("query", Str("Part of the title or app name"))), ["query"]),
+        T(CloseWindow, "Close the current window (the app may ask to save).", P(("query", Str("Optional: which window; default the current one"))), []),
+        T(Launch, "Start an app by name, e.g. \"notepad\", \"calc\", \"msedge\", \"ms-settings:\".", P(("app", Str("App name or shell URI"))), ["app"]),
+        T(Open, "Open a file, folder or web URL with its default app.", P(("target", Str("Path or URL"))), ["target"]),
+        T(Look, "Get a screenshot of the current window with element ids drawn on it. Use when the text view is not enough.", P(), []),
+        T(ListWindows, "List open windows (app and title).", P(), []),
+        T(Wait, "Wait for the screen to change, up to the given seconds (max 10).", P(("seconds", Num("Seconds to wait at most"))), []),
+        T(Annotate, "Draw on screen for the user without acting: circle or box an element, an arrow to it, or a short label. Use to teach or point things out.",
+            P(("shape", Enum("Shape", "circle", "box", "arrow", "label")), ("id", Int("Element to mark")), ("x", Int("Screen x")), ("y", Int("Screen y")),
+              ("text", Str("Short label shown next to the mark"))), ["shape"]),
+        T(ClearAnnotations, "Remove all drawings from the screen.", P(), []),
+        T(Say, "Say a short sentence to the user out loud (and show it). Keep it brief.", P(("text", Str("What to say"))), ["text"]),
+        T(Remember, "Save a short, reusable note about the current app (e.g. where a setting lives) for future sessions. Never store personal data.",
+            P(("note", Str("The note"))), ["note"]),
+        T(AskUser, "Ask the user a question and wait for the answer. Use when the request is ambiguous or you need information only they have.",
+            P(("question", Str("The question"))), ["question"]),
+        T(Done, "Finish: the task is complete or cannot be done. Summarise what you did in one or two sentences.",
+            P(("summary", Str("What was done")), ("success", Bool("Whether the task succeeded"))), ["summary"]),
+    ];
+
+    private static ToolSpec T(string name, string description, JsonObject properties, string[] required)
+    {
+        var schema = new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = properties,
+            ["required"] = new JsonArray(required.Select(r => (JsonNode)r).ToArray()),
+            ["additionalProperties"] = false,
+        };
+        return new ToolSpec(name, description, JsonSerializer.SerializeToElement(schema));
+    }
+
+    private static JsonObject P(params (string Name, JsonObject Schema)[] props)
+    {
+        var o = new JsonObject();
+        foreach (var (name, schema) in props)
+        {
+            o[name] = schema;
+        }
+
+        return o;
+    }
+
+    private static JsonObject Int(string d) => new() { ["type"] = "integer", ["description"] = d };
+
+    private static JsonObject Num(string d) => new() { ["type"] = "number", ["description"] = d };
+
+    private static JsonObject Str(string d) => new() { ["type"] = "string", ["description"] = d };
+
+    private static JsonObject Bool(string d) => new() { ["type"] = "boolean", ["description"] = d };
+
+    private static JsonObject Enum(string d, params string[] values) =>
+        new() { ["type"] = "string", ["description"] = d, ["enum"] = new JsonArray(values.Select(v => (JsonNode)v).ToArray()) };
+}

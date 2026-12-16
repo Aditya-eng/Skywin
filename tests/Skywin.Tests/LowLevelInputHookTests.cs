@@ -7,6 +7,7 @@ namespace Skywin.Tests;
 /// desktop session; filter out with <c>--filter "Category!=Desktop"</c> on CI.
 /// </summary>
 [Trait("Category", "Desktop")]
+[Collection("Desktop")]
 public sealed class LowLevelInputHookTests
 {
     [Fact]

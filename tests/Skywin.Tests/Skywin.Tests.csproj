@@ -26,6 +26,8 @@
     <ProjectReference Include="..\..\src\Skywin.Core\Skywin.Core.csproj" />
     <ProjectReference Include="..\..\src\Skywin.Safety\Skywin.Safety.csproj" />
     <ProjectReference Include="..\..\src\Skywin.Perception\Skywin.Perception.csproj" />
+    <ProjectReference Include="..\..\src\Skywin.Actuation\Skywin.Actuation.csproj" />
+    <ProjectReference Include="..\..\src\Skywin.Providers\Skywin.Providers.csproj" />
   </ItemGroup>
 
 </Project>

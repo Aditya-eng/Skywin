@@ -33,7 +33,7 @@ public sealed record SafetyOptions
 /// Esc pressed twice stops everything, and any human input pauses the agent.
 /// Every agent action must call <see cref="CheckpointAsync"/> first.
 /// </summary>
-public sealed class SafetyController : IDisposable
+public sealed class SafetyController : ISafetyGate, IDisposable
 {
     private readonly IInputEventSource _source;
     private readonly IInputReleaser _releaser;
@@ -224,6 +224,42 @@ public sealed class SafetyController : IDisposable
 
             await wait.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Shows a review request to the user and returns their answer. Set by the app; while unset,
+    /// every review is denied. Must return false on timeout.
+    /// </summary>
+    public Func<ReviewRequest, CancellationToken, Task<bool>>? ReviewHandler { get; set; }
+
+    /// <inheritdoc />
+    public async Task<bool> ReviewAsync(ReviewRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (ReviewHandler is not { } handler)
+        {
+            return false;
+        }
+
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, SessionToken);
+        bool approved;
+        try
+        {
+            approved = await handler(request, linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && State == SessionState.Stopped)
+        {
+            throw new OperationCanceledException("The session stopped during review.", SessionToken);
+        }
+
+        // Reaching the Allow button takes a mouse move, which pauses the session. An explicit
+        // approval is the user handing control back, so resume.
+        if (approved)
+        {
+            Resume();
+        }
+
+        return approved;
     }
 
     /// <inheritdoc />
