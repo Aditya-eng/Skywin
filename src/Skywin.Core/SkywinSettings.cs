@@ -1,0 +1,87 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Skywin.Core;
+
+/// <summary>User settings, stored as JSON in <c>%APPDATA%\Skywin\settings.json</c>. Never holds secrets.</summary>
+public sealed record SkywinSettings
+{
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    /// <summary>"anthropic" or "openai-compatible".</summary>
+    public string Provider { get; init; } = "anthropic";
+
+    /// <summary>Model id.</summary>
+    public string Model { get; init; } = "claude-opus-5-5";
+
+    /// <summary>Anthropic effort: low, medium, high, xhigh, max.</summary>
+    public string Effort { get; init; } = "medium";
+
+    /// <summary>Base URL for OpenAI-compatible servers, e.g. http://localhost:11434/v1.</summary>
+    public string? BaseUrl { get; init; }
+
+    /// <summary>Send screenshots to the model when the text view is not enough.</summary>
+    public bool Images { get; init; } = true;
+
+    /// <summary>Preview actions without performing them.</summary>
+    public bool DryRun { get; init; }
+
+    /// <summary>Point and explain instead of acting.</summary>
+    public bool Teaching { get; init; }
+
+    /// <summary>instant, fast or natural.</summary>
+    public string MouseSpeed { get; init; } = "fast";
+
+    /// <summary>Seconds a review prompt waits before denying.</summary>
+    public int ReviewTimeoutSeconds { get; init; } = 30;
+
+    /// <summary>Apps the agent may never act in (process names, case-insensitive).</summary>
+    public IReadOnlyList<string> BlockedApps { get; init; } =
+    [
+        "1Password", "Bitwarden", "KeePass", "KeePassXC", "LastPass", "Dashlane", "Keeper", "NordPass", "RoboForm",
+        "CredentialUIBroker", "consent", "LogonUI", "SecHealthUI", "regedit", "mmc",
+    ];
+
+    /// <summary>Apps where every action needs review (process names).</summary>
+    public IReadOnlyList<string> ReviewApps { get; init; } = [];
+
+    /// <summary>Voice input on.</summary>
+    public bool Voice { get; init; }
+
+    /// <summary>Speak the agent's replies.</summary>
+    public bool SpeakReplies { get; init; } = true;
+
+    /// <summary>Whisper model for local speech-to-text: tiny.en, base.en, small.en.</summary>
+    public string WhisperModel { get; init; } = "base.en";
+
+    /// <summary>Default file location.</summary>
+    public static string DefaultPath =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Skywin", "settings.json");
+
+    /// <summary>Loads settings, or defaults when the file is missing or unreadable.</summary>
+    public static SkywinSettings Load(string? path = null)
+    {
+        path ??= DefaultPath;
+        try
+        {
+            return File.Exists(path) ? JsonSerializer.Deserialize<SkywinSettings>(File.ReadAllText(path), Json) ?? new() : new();
+        }
+        catch (JsonException)
+        {
+            return new();
+        }
+    }
+
+    /// <summary>Saves settings.</summary>
+    public void Save(string? path = null)
+    {
+        path ??= DefaultPath;
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, JsonSerializer.Serialize(this, Json));
+    }
+}

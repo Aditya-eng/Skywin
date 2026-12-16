@@ -2,6 +2,30 @@
 
 Handoff notes so work can stop and resume cleanly. Newest first.
 
+## 2026-12-17 · M3 actuation: done; M4 agent core: in progress
+
+What works
+- **Actuation** (`src/Skywin.Actuation`): `InputInjector` (tagged `SendInput`: absolute mouse moves with eased steps, clicks, drag, wheel, key chords, Unicode typing in 24-char chunks that re-checks the foreground window before each chunk), `WindowControl` (find / focus / close / shell-open), `UiaElementActions` (invoke, set_value, toggle, select, expand, collapse, focus, scroll-into-view by element id).
+- **`ActionExecutor`**: every acting tool call goes acting-check → plan → risk policy (Blocked → error, NeedsReview → `ISafetyGate.ReviewAsync`, default deny) → `CheckpointAsync` (pause/stop) → preview event → dry-run or act → action log → wait for the screen to settle. Clicks on Skywin's own window are refused. Typed text is logged as a character count only.
+- **`Elevation`**: detects a foreground window running above our integrity level (Windows silently drops injected input there). The executor tries to bring the target forward, else returns a clear error telling the model to use UIA pattern tools or ask the user.
+- **Tool schema** (`src/Skywin.Core/Tools/ToolCatalog.cs`, the single source of the model-facing tools): click, type_text, press_keys, scroll, drag, invoke, set_value, toggle, select, expand, collapse, focus_window, close_window, launch, open (acting); look, list_windows, wait, annotate, clear_annotations, say, remember, ask_user, done. Closed JSON schemas (`additionalProperties: false`). `ToolArgs` validates inputs and rejects truncated JSON from eager streaming.
+- **Providers** (`src/Skywin.Providers`): `AnthropicProvider` on the official Anthropic C# SDK (beta messages, `claude-opus-5-5`, adaptive thinking, effort set explicitly, server-side refusal fallback, prompt caching, eager tool-input streaming; assistant turns echoed back verbatim so thinking signatures survive). `ChatCompletionsProvider` for OpenAI-compatible servers (OpenAI, OpenRouter, Gemini's OpenAI endpoint, Ollama, LM Studio, llama.cpp) over SSE. Both emit each tool call as soon as it is complete.
+- **Agent loop** (`src/Skywin.Agent/AgentRunner.cs`): observe (full view) → stream a turn, running each tool call the moment it is ready → re-observe and send only the diff (`<screen view="changes">`) → repeat, up to 40 turns. Handles look / list_windows / wait / annotate / say / remember / ask_user / done itself; mid-task `Redirect()`; teaching mode hides and refuses acting tools; auto screenshot when the tree is sparse and the model takes images. Screen text is wrapped in `<screen>` tags and the system prompt says it is data, not instructions.
+- `AppMemory` (per-app notes in `%LOCALAPPDATA%\Skywin\memory`, capped and deduped), `SkywinSettings` (`%APPDATA%\Skywin\settings.json`, no secrets), `CredentialStore` (API keys in Windows Credential Manager), `ProviderFactory`.
+- 85 tests pass, including a scripted-model agent run that fills a real form via UIA and gets back a `~` diff, teaching mode, ask_user + redirect, cancellation, wire-format tests for both providers and a Credential Manager round trip.
+
+Gotchas found
+- An elevated window in the foreground (here, a tablet driver's window) makes `SendInput` "succeed" while Windows drops the input. Desktop tests now take the foreground for their own window first and fail with a clear message if they can't.
+- UIA event handler removal can block if called from the thread that is receiving events; the change watcher now adds and removes handlers on its own MTA thread, with a bounded wait on dispose.
+- Opus 5.5 rejects forced `tool_choice` and assistant prefill, so neither is used.
+
+Not verified
+- No live model call has been made: this machine has no API key, Anthropic sign-in or local model server. The Anthropic adapter is compile-checked against the SDK and its stream folding is unit-tested; the OpenAI-compatible adapter is tested against a fake HTTP handler.
+
+Next step
+1. Wire the App panel: goal box → `AgentRunner`, model text and tool results in the activity feed, review prompt (Allow / Deny, countdown, deny on timeout), ask_user prompt, settings window (provider, model, base URL, effort, dry run, teaching, API key → Credential Manager).
+2. Then M5 voice.
+
 ## 2026-12-16 · M2 perception: done
 
 What works (`src/Skywin.Perception`)

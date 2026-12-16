@@ -9,6 +9,17 @@ using Skywin.Perception.Windows;
 
 namespace Skywin.Tests;
 
+public class ElevationTests
+{
+    [Fact]
+    public void Own_and_null_windows_are_not_above_us()
+    {
+        Assert.False(Elevation.IsAboveUs(0));
+        using var f = new System.Windows.Forms.Form();
+        Assert.False(Elevation.IsAboveUs(f.Handle));
+    }
+}
+
 public class KeyNamesTests
 {
     [Theory]
@@ -226,6 +237,7 @@ public sealed class ExecutorDesktopTests : IDisposable
         var previous = InputInjector.ForegroundRoot();
         try
         {
+            await _w.TakeForegroundAsync();
             var ex = Executor();
             ex.MouseSpeed = MouseSpeed.Instant;
             var before = _w.Clicks;

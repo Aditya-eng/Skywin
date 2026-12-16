@@ -200,6 +200,7 @@ public sealed class ActionExecutor
                 return new ActionPlan(Ctx(node), summary, summary, rect, async ct =>
                 {
                     EnsureNotOwn(x, y);
+                    await EnsureInputReachesAsync(ct).ConfigureAwait(false);
                     await _input.ClickAsync(x, y, button, dbl, ct).ConfigureAwait(false);
                     return "clicked";
                 });
@@ -276,6 +277,7 @@ public sealed class ActionExecutor
                 return new ActionPlan(Ctx(node), summary, summary, rect, async ct =>
                 {
                     EnsureNotOwn(x, y);
+                    await EnsureInputReachesAsync(ct).ConfigureAwait(false);
                     await _input.ScrollAsync(x, y, down, right, ct).ConfigureAwait(false);
                     return $"scrolled {dir}";
                 });
@@ -290,6 +292,7 @@ public sealed class ActionExecutor
                 {
                     EnsureNotOwn(x1, y1);
                     EnsureNotOwn(x2, y2);
+                    await EnsureInputReachesAsync(ct).ConfigureAwait(false);
                     await _input.DragAsync(x1, y1, x2, y2, ct).ConfigureAwait(false);
                     return "dragged";
                 });
@@ -370,11 +373,35 @@ public sealed class ActionExecutor
         }
     }
 
+    /// <summary>
+    /// Makes sure injected input can reach the target: if an elevated window has the foreground,
+    /// Windows would drop our input silently, so bring the target forward or fail clearly.
+    /// </summary>
+    private async Task EnsureInputReachesAsync(CancellationToken ct)
+    {
+        var fg = InputInjector.ForegroundRoot();
+        if (!Elevation.IsAboveUs(fg))
+        {
+            return;
+        }
+
+        if (_observer.Last?.Window is { } target && await WindowControl.FocusAsync(target.Handle, ct).ConfigureAwait(false)
+            && !Elevation.IsAboveUs(InputInjector.ForegroundRoot()))
+        {
+            return;
+        }
+
+        throw new InvalidOperationException(
+            $"the active window ({WindowList.ProcessOf(fg)}) runs as administrator, so Windows blocks Skywin's mouse and keyboard input. " +
+            "Use invoke/set_value/toggle, or ask the user to switch to the target window.");
+    }
+
     private async Task<nint> FocusTargetAsync(CancellationToken ct)
     {
         var window = _observer.Last?.Window ?? throw new InvalidOperationException("no target window; look at the screen first");
         if (!await WindowControl.FocusAsync(window.Handle, ct).ConfigureAwait(false))
         {
+            await EnsureInputReachesAsync(ct).ConfigureAwait(false);
             throw new InvalidOperationException($"could not bring \"{window.Title}\" to the front; nothing was typed");
         }
 

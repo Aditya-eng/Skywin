@@ -8,11 +8,13 @@ namespace Skywin.Tests;
 /// </summary>
 [Trait("Category", "Desktop")]
 [Collection("Desktop")]
-public sealed class LowLevelInputHookTests
+public sealed class LowLevelInputHookTests(TestWindowFixture fixture)
 {
     [Fact]
     public async Task Sees_injected_keys_and_tells_agent_tag_apart()
     {
+        var previous = Skywin.Actuation.InputInjector.ForegroundRoot();
+        await fixture.Window.TakeForegroundAsync();
         using var hook = new LowLevelInputHook();
         var seen = new List<InputEvent>();
         var gotBoth = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -41,6 +43,7 @@ public sealed class LowLevelInputHookTests
         Assert.All(seen, e => Assert.True(e.IsInjected));
         Assert.True(seen[0].FromAgent);
         Assert.False(seen[1].FromAgent);
+        await Skywin.Actuation.WindowControl.FocusAsync(previous, default);
     }
 
     [Theory]

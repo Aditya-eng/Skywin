@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using Interop.UIAutomationClient;
 
@@ -18,8 +19,10 @@ public enum UiChangeKind
 /// </summary>
 public sealed class UiaChangeWatcher : IDisposable
 {
-    private readonly CUIAutomation8 _uia = new();
+    private readonly CUIAutomation8 _uia;
     private readonly Handler _handler;
+    private readonly BlockingCollection<Action> _work = [];
+    private readonly Thread _thread;
     private readonly Lock _gate = new();
     private IUIAutomationElement? _watched;
     private TaskCompletionSource _changed = NewSignal();
@@ -29,7 +32,39 @@ public sealed class UiaChangeWatcher : IDisposable
     public UiaChangeWatcher()
     {
         _handler = new Handler(this);
-        _uia.AddFocusChangedEventHandler(null, _handler);
+
+        // UIA wants event handlers added and removed from one MTA thread that is not a UI thread;
+        // removal can block while an event is in flight, so it never runs on a caller's thread.
+        _thread = new Thread(() =>
+        {
+            foreach (var action in _work.GetConsumingEnumerable())
+            {
+                try
+                {
+                    action();
+                }
+                catch (System.Runtime.InteropServices.COMException)
+                {
+                    // A window went away mid-call; nothing to clean up.
+                }
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "Skywin UIA events",
+        };
+        _thread.SetApartmentState(ApartmentState.MTA);
+        _thread.Start();
+
+        CUIAutomation8? uia = null;
+        Run(() =>
+        {
+            uia = new CUIAutomation8();
+            ((IUIAutomation2)uia).TransactionTimeout = 3000;
+            ((IUIAutomation2)uia).ConnectionTimeout = 2000;
+            uia.AddFocusChangedEventHandler(null, _handler);
+        });
+        _uia = uia!;
     }
 
     /// <summary>Raised on a UIA thread for every change. Keep handlers short.</summary>
@@ -39,7 +74,7 @@ public sealed class UiaChangeWatcher : IDisposable
     public TimeSpan SinceLastChange => Stopwatch.GetElapsedTime(Interlocked.Read(ref _lastChangeTimestamp));
 
     /// <summary>Also watch structure and property changes inside one top-level window (replaces the previous one).</summary>
-    public void Watch(nint hwnd)
+    public void Watch(nint hwnd) => Run(() =>
     {
         lock (_gate)
         {
@@ -54,7 +89,7 @@ public sealed class UiaChangeWatcher : IDisposable
                 ref UiaPropertyIds.Watched[0],
                 UiaPropertyIds.Watched.Length);
         }
-    }
+    });
 
     /// <summary>Completes with true on the next change, or false after <paramref name="timeout"/>.</summary>
     public async Task<bool> WaitForChangeAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
@@ -105,12 +140,55 @@ public sealed class UiaChangeWatcher : IDisposable
     /// <inheritdoc />
     public void Dispose()
     {
-        lock (_gate)
+        if (_work.IsAddingCompleted)
         {
-            Unwatch();
+            return;
         }
 
-        _uia.RemoveAllEventHandlers();
+        // Bounded: if UIA blocks on removal, give up waiting; the background thread dies with the process.
+        Run(
+            () =>
+            {
+                lock (_gate)
+                {
+                    Unwatch();
+                }
+
+                _uia.RemoveAllEventHandlers();
+            },
+            TimeSpan.FromSeconds(2));
+        _work.CompleteAdding();
+    }
+
+    private void Run(Action action, TimeSpan? timeout = null)
+    {
+        using var done = new ManualResetEventSlim();
+        Exception? error = null;
+        _work.Add(() =>
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException)
+            {
+                error = ex;
+            }
+            finally
+            {
+                done.Set();
+            }
+        });
+
+        if (!done.Wait(timeout ?? TimeSpan.FromSeconds(10)))
+        {
+            return;
+        }
+
+        if (error is System.Runtime.InteropServices.COMException com)
+        {
+            throw com;
+        }
     }
 
     private void Unwatch()

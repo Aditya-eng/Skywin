@@ -4,6 +4,7 @@
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/Skywin.Actuation/Skywin.Actuation.csproj" />
+    <Project Path="src/Skywin.Agent/Skywin.Agent.csproj" />
     <Project Path="src/Skywin.App/Skywin.App.csproj" />
     <Project Path="src/Skywin.Core/Skywin.Core.csproj" />
     <Project Path="src/Skywin.Perception/Skywin.Perception.csproj" />

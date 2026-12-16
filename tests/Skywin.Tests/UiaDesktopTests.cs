@@ -58,7 +58,25 @@ public sealed class TestWindow : IDisposable
 
     public nint Handle { get; }
 
-    public void Ui(Action action) => Form.Invoke(action);
+    public void Ui(Action action)
+    {
+        var call = Form.BeginInvoke(action);
+        Assert.True(call.AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(10)), "the test window's UI thread is not responding");
+        Form.EndInvoke(call);
+    }
+
+    /// <summary>
+    /// Brings this window to the front so injected input can reach the desktop. Fails with a clear
+    /// message when an elevated window keeps the foreground (Windows then drops injected input).
+    /// </summary>
+    public async Task TakeForegroundAsync()
+    {
+        await Skywin.Actuation.WindowControl.FocusAsync(Handle, default);
+        var fg = Skywin.Actuation.InputInjector.ForegroundRoot();
+        Assert.False(
+            Skywin.Actuation.Elevation.IsAboveUs(fg),
+            $"An elevated window ({Skywin.Perception.Windows.WindowList.ProcessOf(fg)}) has the foreground; Windows blocks injected input. Click a normal window and rerun.");
+    }
 
     public void Dispose()
     {

@@ -32,7 +32,13 @@ public static class WindowControl
 
         for (var attempt = 0; attempt < 3; attempt++)
         {
-            InputInjector.UnlockForeground();
+            // The Alt tap lets this process take the foreground; it is dropped when an elevated window
+            // has focus, in which case SetForegroundWindow alone may still succeed.
+            if (!Elevation.IsAboveUs(InputInjector.ForegroundRoot()))
+            {
+                InputInjector.UnlockForeground();
+            }
+
             SetForegroundWindow(hwnd);
             await Task.Delay(60, ct).ConfigureAwait(false);
             if (InputInjector.ForegroundRoot() == hwnd)
