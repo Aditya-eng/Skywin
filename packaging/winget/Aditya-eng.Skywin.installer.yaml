@@ -1,0 +1,15 @@
+# winget manifest (installer file). InstallerSha256 must match the zip attached to the GitHub release.
+PackageIdentifier: Aditya-eng.Skywin
+PackageVersion: 0.1.0
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: Skywin.App.exe
+    PortableCommandAlias: skywin
+MinimumOSVersion: 10.0.19041.0
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/Aditya-eng/Skywin/releases/download/v0.1.0/Skywin-0.1.0-win-x64.zip
+    InstallerSha256: REPLACE_WITH_SHA256_FROM_artifacts/Skywin-0.1.0-win-x64.zip.sha256
+ManifestType: installer
+ManifestVersion: 1.10.0

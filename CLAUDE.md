@@ -108,21 +108,24 @@ Input goes through `SendInput`. Every injected event carries `dwExtraInfo = Inpu
 
 Alternatives considered: Python (pywinauto/uiautomation, fast to prototype, but harder to ship and hooks/overlay are awkward); Rust/Tauri (small binaries, but UIA and WinRT capture are painful). Revisit only with a concrete blocker.
 
-### Planned layout
+### Layout
 ```
 src/
-  Skywin.App/          WPF/WinUI shell: chat panel, settings, tray, overlay
-  Skywin.Core/         agent loop, tool schema, session state, action log
-  Skywin.Perception/   UIA snapshot + diff, capture, set-of-marks, OCR
-  Skywin.Actuation/    SendInput, UIA pattern actions, window/app control
-  Skywin.Safety/       kill switch, override detection, policy gates
-  Skywin.Voice/        mic, VAD, STT, TTS
-  Skywin.Providers/    model adapters (hosted + local)
-tests/
-bench/                 task suite + timing harness
-docs/                  design notes, progress log
+  Skywin.App/          WPF panel, tray, settings, review / ask prompts, voice hotkey (composition root)
+  Skywin.Core/         contracts: model events, tool schema (Tools/ToolCatalog.cs), settings, action log, safety gate
+  Skywin.Agent/        step-mode agent loop, system prompt, app memory, injection scanner, Credential Manager keys
+  Skywin.Perception/   UIA snapshot + diff, change watcher, window list, capture, set-of-marks
+  Skywin.Actuation/    SendInput, UIA pattern actions, window control, action executor, elevation check
+  Skywin.Safety/       kill switch, takeover detection, held-input release, default risk policy
+  Skywin.Voice/        WASAPI mic, energy VAD, local Whisper, Windows voices
+  Skywin.Overlay/      click-through overlay hidden from capture
+  Skywin.Providers/    Anthropic SDK adapter, OpenAI-compatible adapter, local model detection
+tests/Skywin.Tests/    xUnit (traits: Desktop, Model, Speech); tests/e2e/ real app vs a scripted model
+bench/Skywin.Bench     perception timings (process names and numbers only)
+bench/Skywin.Tasks     task-suite benchmark (--scripted or a live model)
+scripts/publish.ps1    portable zip; packaging/winget manifest templates
+docs/progress.md       handoff log
 ```
-`src/Skywin.Perception` (UIA reader, formatter, diff, change watcher, capture, set-of-marks) and `bench/Skywin.Bench` (`dotnet run -c Release --project bench/Skywin.Bench [-- processfilter]`, prints process names and numbers only) exist as of M2.
 
 ## 5. Safety rules (non-negotiable, build these before the agent can act)
 
@@ -147,7 +150,7 @@ docs/                  design notes, progress log
 - [x] **M6** Overlay annotations and teaching mode ("show me where to click")
 - [x] **M7** Review gates + prompt-injection handling + per-app policy UI
 - [x] **M8** Local model support (Ollama etc.), per-app memory cache, event-driven waits. Realtime "live mode" provider: not done (see progress log)
-- [ ] **M9** Benchmarks (Windows Agent Arena-style tasks + our own suite, time and success rate), MSIX/winget packaging, docs
+- [x] **M9** Benchmarks (Windows Agent Arena-style tasks + our own suite, time and success rate), MSIX/winget packaging, docs
 
 ## 7. Working conventions
 
@@ -163,7 +166,7 @@ docs/                  design notes, progress log
 - Windows 11, .NET 10 SDK (`winget install Microsoft.DotNet.SDK.10`), Visual Studio 2022+ or VS Code with C# Dev Kit.
 - Installed on the primary dev laptop (SDK 10.0.405, pinned in `global.json` with `latestFeature` roll-forward). In Git Bash, add `/c/Program Files/dotnet` to `PATH` if `dotnet` isn't found.
 - `dotnet build`: warnings are errors (`Directory.Build.props`).
-- `dotnet test`: all tests. `dotnet test --filter "Category!=Desktop&Category!=Model"` skips tests that install real input hooks / inject input and tests that download the Whisper tiny.en model (use on CI or non-interactive sessions).
+- `dotnet test`: all tests. `dotnet test --filter "Category!=Desktop&Category!=Model&Category!=Speech"` skips tests that install real input hooks / inject input, tests that download the Whisper tiny.en model and tests that need a Windows voice (use on CI or non-interactive sessions).
 - `dotnet run --project src/Skywin.App [-- --settings path]`: control panel + tray.
 - `powershell -ExecutionPolicy Bypass -File tests/e2e/run-e2e.ps1` (after `dotnet build`): end-to-end run of the real app against a scripted model; needs Python. Never inject Esc from scripts while testing; it can land in the wrong window (e.g. the terminal).
 
@@ -177,3 +180,4 @@ docs/                  design notes, progress log
 - 2026-12-17: M5 done: Talk button / Ctrl+Alt+Space, local Whisper (downloaded on first use), energy VAD, partial transcripts, voice redirect, spoken replies (124 tests). Limits in `docs/progress.md`. Next step: M6 overlay.
 - 2026-12-17: M6 + M7 done: click-through overlay hidden from capture (banner, cursor ring, action previews, teaching marks); review gates, injection scanner and per-app lists (126 tests). Next step: M8.
 - 2026-12-17: M8 done except a realtime provider: `wait until_text`, local model detection, per-app memory (128 tests). Next step: M9.
+- 2026-12-17: M9 done: task-suite benchmark (scripted: 15/15, 0.33 s per turn), publish script + zip, winget templates, CI workflow, README (129 tests). All milestones done except a realtime provider. Next step: run against a live model (see `docs/progress.md`).

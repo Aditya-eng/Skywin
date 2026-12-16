@@ -44,6 +44,7 @@ public class EnergyVadTests
     }
 
     [Fact]
+    [Trait("Category", "Speech")] // needs an installed Windows voice
     public void Finds_one_utterance_in_synthesized_speech()
     {
         float[] audio = [.. Silence(1), .. Speaker.Render("Open Notepad and write hello world."), .. Silence(1.5)];

@@ -1,0 +1,19 @@
+# winget manifest (default locale file).
+PackageIdentifier: Aditya-eng.Skywin
+PackageVersion: 0.1.0
+PackageLocale: en-US
+Publisher: Aditya-eng
+PublisherUrl: https://github.com/Aditya-eng
+PackageName: Skywin
+PackageUrl: https://github.com/Aditya-eng/Skywin
+License: MIT
+LicenseUrl: https://github.com/Aditya-eng/Skywin/blob/main/LICENSE
+ShortDescription: Open-source agent that operates your Windows PC from voice or text while you watch.
+Description: Skywin reads the screen through UI Automation, clicks and types for you, asks before anything risky, and stops the moment you press Esc twice or touch the mouse. Bring your own model key or run a local model.
+Tags:
+  - agent
+  - automation
+  - accessibility
+  - voice
+ManifestType: defaultLocale
+ManifestVersion: 1.10.0

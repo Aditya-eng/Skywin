@@ -2,6 +2,30 @@
 
 Handoff notes so work can stop and resume cleanly. Newest first.
 
+## 2026-12-17 · M9 benchmarks, packaging, docs: done
+
+What works
+- **Task suite** (`bench/Skywin.Tasks`): five tasks, each in its own throwaway window (form fill + submit with review, list pick, slow download with `wait until_text`, type + Ctrl+S, mouse click). Runs with the real safety controller (Esc Esc, takeover pause) and auto-approves reviews (counted). `--scripted` uses a perfect oracle model to measure Skywin's own overhead; without it, the model from settings. Options `--only`, `--runs`, `--settings`.
+- **Result (scripted, dev laptop)**: 15/15 runs succeeded, 0.33 s per turn, median 0.45 s per task; the slow-download task finishes 0.4 s after the app's 1.5 s delay.
+- **Packaging**: version 0.1.0 in `Directory.Build.props`; `scripts/publish.ps1` makes a self-contained, ReadyToRun build and zip (`artifacts/Skywin-0.1.0-win-x64.zip`, ~86 MB, plus `.sha256`). The published build was launched and its panel came up in 0.6 s. winget manifest templates and steps in `packaging/winget`.
+- **CI**: `.github/workflows/ci.yml` builds and runs the headless test subset (`Category!=Desktop&Category!=Model&Category!=Speech`, 99 tests) on windows-latest.
+- **README** rewritten: features, safety, models, install, build, benchmarks, limits.
+
+Fixes found by the benchmark
+- Creating a WinForms form on a thread installs a WinForms SynchronizationContext there; on a thread without a message loop every `await` then hangs. Task windows are created only on the UI thread.
+- `wait until_text` also polls every 400 ms, because many apps don't raise UIA change events.
+- Ticking/unticking a checkbox no longer triggers name-based review ("Subscribe to news"); the button that commits still does.
+- A WinForms `AccessibleName` replaces a label's visible text in UIA (worth knowing when reading app trees).
+
+Still open (see earlier entries)
+- No run against a live hosted or local model yet. To try it: `ant auth login` (or set `ANTHROPIC_API_KEY`, or paste a key in Settings), then `dotnet run --project src/Skywin.App`, and `dotnet run -c Release --project bench/Skywin.Tasks` for real numbers.
+- No realtime live mode; energy VAD; no speculative start on partial speech; rule-based policy only.
+- The zip carries Whisper native libraries for x86/arm64 too (could be trimmed).
+
+Next step
+1. Run the task suite and a few real tasks (Notepad, a browser form) against a live model; fix what breaks; record success rate and time in the README.
+2. Then: GitHub release with the zip, winget submission.
+
 ## 2026-12-17 · M8 local models, event-driven waits: done; realtime "live mode": not done
 
 What works
