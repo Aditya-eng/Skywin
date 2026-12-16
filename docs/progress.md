@@ -2,6 +2,29 @@
 
 Handoff notes so work can stop and resume cleanly. Newest first.
 
+## 2026-12-17 · M4 step-mode agent: done (scripted model); M7 policy core: done
+
+What works
+- **Panel → agent**: type a goal, press Start (or Enter). The panel shows the model's text as it streams, non-acting tool results and errors in the activity feed, and the outcome (turns, actions, time, tokens). "Tell" box sends a mid-task instruction (`AgentRunner.Redirect`) and hands control back. Settings, Start and the goal box lock while a session runs. Minimizing the panel while running pauses (rule 7).
+- **Review prompt** (`Dialogs.ReviewAsync`): topmost window with the exact action ("invoke #3 button "Send" in powershell"), the reason, Allow / Deny with a countdown; deny on timeout, close or stop. **ask_user prompt** likewise; answering resumes the session (typing the answer counts as human input and pauses it first).
+- **Settings window**: provider (anthropic / openai-compatible), model, base URL, effort, API key (written to Windows Credential Manager, never to the settings file), images, dry run, teaching, mouse speed, review timeout, blocked apps, review-every-action apps. `--settings <path>` runs the app with another settings file.
+- **`DefaultRiskPolicy`** (`src/Skywin.Safety`): blocked apps (password managers, credential/UAC UI, Skywin itself, regedit, mmc... editable), review apps; review for buttons named send/reply/post/submit/delete/remove/pay/buy/order/checkout/transfer/uninstall/format/reset...; typing into password fields; Shift+Delete; Win+R / Win+X / Ctrl+Shift+Esc; Enter / Ctrl+Enter / submit in messaging apps or mail/chat windows; launching shells and system tools, script/installer files, non-web URI schemes and `ms-settings:`.
+- **`InjectionScanner`** (`src/Skywin.Agent`): flags on-screen text aimed at an AI ("ignore previous instructions", "note to the AI", `<system>`...). The model gets a note that it is untrusted; the user sees a ⚠ line in the activity feed; it is logged as a safety event. Heuristic only: the real defence is that screen text cannot change the goal, policy or permissions.
+- **End-to-end** (`tests/e2e/run-e2e.ps1`): starts a scripted OpenAI-compatible model server, a throwaway form and the real app with a temp settings file; drives the panel through UI Automation (no physical input); the model fills a box (`set_value`), presses "Send" (`invoke`) → review prompt → Allow → done. Passes in 0.8 s for 2 turns. Also checks the second turn receives a `view="changes"` diff.
+- 117 unit tests pass.
+
+Gotchas found
+- UIA lists owned windows (our dialogs) under their owner, not under the desktop root.
+- Starting a process with a hidden window style hides its first GUI window too (STARTUPINFO).
+- An elevated helper window (tablet driver) can hold the foreground and swallow injected input; `WindowControl.FocusAsync` now falls back to minimize/restore, which activates without an input event.
+
+Not verified
+- Still no run against a live hosted model (no key / sign-in / local model server on this machine). To try it: `ant auth login` (or set `ANTHROPIC_API_KEY`, or paste a key in Settings), then `dotnet run --project src/Skywin.App`.
+
+Next step
+1. M5 voice: `src/Skywin.Voice` with NAudio WASAPI capture, energy + Silero-style VAD, Whisper.net transcription (model downloaded on first use to `%LOCALAPPDATA%\Skywin\models`), push-to-talk hotkey, partial transcripts into the goal box, `say` via Windows voices.
+2. M6 overlay (dry-run previews, annotations, "in control" banner).
+
 ## 2026-12-17 · M3 actuation: done; M4 agent core: in progress
 
 What works

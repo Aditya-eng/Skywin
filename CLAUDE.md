@@ -142,7 +142,7 @@ docs/                  design notes, progress log
 - [x] **M1** Safety skeleton: .NET solution, tray app, kill switch, override detection, action log (no model yet)
 - [x] **M2** Perception: UIA snapshot → compact text, event diffs, screen capture (GDI now, WGC in M8), set-of-marks; timing benchmarks
 - [x] **M3** Actuation: SendInput + UIA pattern tools, typed tool schema, dry-run mode that only draws on the overlay
-- [ ] **M4** Step-mode agent with one hosted provider and text input; first end-to-end task (e.g. "open Notepad, write X, save to Desktop")
+- [x] **M4** Step-mode agent with one hosted provider and text input; first end-to-end task (e.g. "open Notepad, write X, save to Desktop")
 - [ ] **M5** Voice: WASAPI + VAD + local Whisper, push-to-talk, start-on-partial-transcript
 - [ ] **M6** Overlay annotations and teaching mode ("show me where to click")
 - [ ] **M7** Review gates + prompt-injection handling + per-app policy UI
@@ -164,7 +164,8 @@ docs/                  design notes, progress log
 - Installed on the primary dev laptop (SDK 10.0.405, pinned in `global.json` with `latestFeature` roll-forward). In Git Bash, add `/c/Program Files/dotnet` to `PATH` if `dotnet` isn't found.
 - `dotnet build`: warnings are errors (`Directory.Build.props`).
 - `dotnet test`: all tests. `dotnet test --filter "Category!=Desktop"` skips tests that install real input hooks / inject F24 (use on CI or non-interactive sessions).
-- `dotnet run --project src/Skywin.App`: control panel + tray. Never inject Esc from scripts while testing; it can land in the wrong window (e.g. the terminal).
+- `dotnet run --project src/Skywin.App [-- --settings path]`: control panel + tray.
+- `powershell -ExecutionPolicy Bypass -File tests/e2e/run-e2e.ps1` (after `dotnet build`): end-to-end run of the real app against a scripted model; needs Python. Never inject Esc from scripts while testing; it can land in the wrong window (e.g. the terminal).
 
 ## 9. Status
 
@@ -172,3 +173,4 @@ docs/                  design notes, progress log
 - 2026-12-16: M1 done (kill switch, takeover pause, agent input tag, checkpoint API, JSONL action log, WPF panel + tray).
 - 2026-12-16: M2 done (UIA snapshot → compact text with stable ids, diffs, change watcher, GDI capture, set-of-marks, benchmark; 51 tests). Next step: M3 actuation; see the numbered list in the newest entry of `docs/progress.md`.
 - 2026-12-17: M3 done (tagged input, UIA pattern actions, executor with policy/review/dry-run, elevation check). M4 core done (provider adapters, agent loop, settings, Credential Manager keys; 85 tests). Next step: wire the App panel to the agent.
+- 2026-12-17: M4 done: panel runs the agent with review / ask_user prompts and settings; default risk policy and injection scanner (M7 core); `tests/e2e/run-e2e.ps1` passes with a scripted model (117 unit tests). Not yet run against a live hosted model. Next step: M5 voice.

@@ -2,36 +2,248 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
+using Skywin.Actuation;
+using Skywin.Agent;
 using Skywin.Core;
+using Skywin.Core.Models;
+using Skywin.Core.Tools;
+using Skywin.Perception;
 using Skywin.Safety;
 using Forms = System.Windows.Forms;
 
 namespace Skywin.App;
 
-/// <summary>Control panel: session status, start/pause/stop, and the local activity feed.</summary>
-public partial class MainWindow : Window
+/// <summary>Control panel: goal, status, start/pause/stop, model text and the local activity feed.</summary>
+public partial class MainWindow : Window, IAgentHost
 {
-    private const int MaxActivityRows = 200;
+    private const int MaxActivityRows = 300;
 
     private readonly SafetyController _safety;
     private readonly JsonlActionLog _log;
+    private readonly ScreenObserver _observer;
+    private readonly AppMemory _memory;
     private readonly Forms.NotifyIcon _tray;
+    private readonly string _settingsPath;
+    private SkywinSettings _settings;
+    private AgentRunner? _runner;
 
     /// <summary>Creates the panel.</summary>
-    public MainWindow(SafetyController safety, JsonlActionLog log)
+    public MainWindow(SafetyController safety, JsonlActionLog log, ScreenObserver observer, AppMemory memory, SkywinSettings settings, string settingsPath)
     {
+        _settingsPath = settingsPath;
         _safety = safety;
         _log = log;
+        _observer = observer;
+        _memory = memory;
+        _settings = settings;
         InitializeComponent();
 
         _safety.StateChanged += (state, reason) => Dispatcher.BeginInvoke(() => ShowState(state, reason));
+        _safety.ReviewHandler = (request, ct) => Dispatcher.Invoke(() => Dialogs.ReviewAsync(this, request, TimeSpan.FromSeconds(_settings.ReviewTimeoutSeconds), ct));
         _log.Appended += r => Dispatcher.BeginInvoke(() => AddActivity(r));
 
         _tray = CreateTray();
-        Loaded += (_, _) => PlaceBottomRight();
+        Loaded += (_, _) =>
+        {
+            PlaceBottomRight();
+            ShowMode();
+            GoalBox.Focus();
+        };
         Closed += (_, _) => _tray.Dispose();
+
+        // Rule 7: never act with the panel hidden.
+        StateChanged += (_, _) =>
+        {
+            if (WindowState == WindowState.Minimized && _safety.State == SessionState.Running)
+            {
+                _safety.Pause("Panel minimized: Skywin never acts while hidden");
+            }
+        };
     }
+
+    // ---- IAgentHost ----------------------------------------------------------------------------
+
+    /// <inheritdoc />
+    public void ShowModelText(string delta) => Dispatcher.BeginInvoke(() =>
+    {
+        ModelText.Text += delta;
+        ModelScroll.ScrollToEnd();
+    });
+
+    /// <inheritdoc />
+    public void Say(string text) => Dispatcher.BeginInvoke(() =>
+    {
+        ModelText.Text += (ModelText.Text.Length > 0 ? "\n" : string.Empty) + "🗨 " + text;
+        ModelScroll.ScrollToEnd();
+    });
+
+    /// <inheritdoc />
+    public async Task<string?> AskUserAsync(string question, CancellationToken cancellationToken)
+    {
+        var answer = await Dispatcher.Invoke(() => Dialogs.AskAsync(this, question, cancellationToken)).ConfigureAwait(false);
+
+        // Typing the answer pauses the session (human input); answering hands control back.
+        if (answer is not null && !cancellationToken.IsCancellationRequested)
+        {
+            _safety.Resume();
+        }
+
+        return answer;
+    }
+
+    /// <inheritdoc />
+    public void Annotate(Annotation annotation) =>
+        Dispatcher.BeginInvoke(() => AddLine($"mark {annotation.Shape} at {annotation.X},{annotation.Y}{(annotation.Text is null ? string.Empty : ": " + annotation.Text)}"));
+
+    /// <inheritdoc />
+    public void ClearAnnotations()
+    {
+    }
+
+    // ---- Session ---------------------------------------------------------------------------------
+
+    private void OnGoalKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && StartButton.IsEnabled)
+        {
+            e.Handled = true;
+            OnStart(sender, e);
+        }
+    }
+
+    private void OnStart(object sender, RoutedEventArgs e)
+    {
+        var goal = GoalBox.Text.Trim();
+        if (goal.Length == 0)
+        {
+            GoalBox.Focus();
+            return;
+        }
+
+        IModelProvider provider;
+        try
+        {
+            provider = ProviderFactory.Create(_settings);
+        }
+        catch (InvalidOperationException ex)
+        {
+            MessageBox.Show(this, ex.Message, "Skywin", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var executor = new ActionExecutor(_observer, _safety, new DefaultRiskPolicy(_settings), _log, new ExecutorOptions())
+        {
+            DryRun = _settings.DryRun,
+            MouseSpeed = _settings.MouseSpeed switch
+            {
+                "instant" => MouseSpeed.Instant,
+                "natural" => MouseSpeed.Natural,
+                _ => MouseSpeed.Fast,
+            },
+        };
+        executor.Previewing += p => Dispatcher.BeginInvoke(() =>
+        {
+            if (executor.DryRun)
+            {
+                AddLine("would " + p.Label);
+            }
+        });
+
+        var runner = new AgentRunner(provider, _observer, executor, _safety, _log, this, _memory, new AgentOptions { Teaching = _settings.Teaching });
+        runner.ToolCompleted += (call, result) => Dispatcher.BeginInvoke(() => OnToolCompleted(call, result));
+        runner.InjectionSuspected += excerpt => Dispatcher.BeginInvoke(() =>
+            AddLine("⚠ on-screen text tried to instruct the agent (ignored): " + excerpt));
+        _runner = runner;
+
+        ModelText.Text = string.Empty;
+        var id = _safety.StartSession(goal);
+        _ = RunAsync(runner, goal, id, _safety.SessionToken);
+    }
+
+    private async Task RunAsync(AgentRunner runner, string goal, string sessionId, CancellationToken token)
+    {
+        string reason;
+        try
+        {
+            var outcome = await runner.RunAsync(goal, sessionId, token).ConfigureAwait(false);
+            reason = AgentOutcomeText.Describe(outcome);
+            if (outcome.End != AgentEnd.Stopped)
+            {
+                Say(outcome.Summary);
+            }
+        }
+#pragma warning disable CA1031 // Any failure must still end the session and say why; a stuck "Running" state is worse.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            reason = "Model error: " + ex.Message;
+            _log.Append(ActionKind.Session, "error", ex.GetType().Name + ": " + ex.Message, sessionId);
+        }
+
+        _safety.Stop(reason);
+        _runner = null;
+    }
+
+    private void OnToolCompleted(ToolCall call, ToolResult result)
+    {
+        // Acting tools are already in the log feed; show the others and every error.
+        if (result.IsError || !ToolCatalog.Acting.Contains(call.Name))
+        {
+            AddLine($"{(result.IsError ? "✗ " : "· ")}{call.Name}: {Short(result.Text)}");
+        }
+    }
+
+    private void OnRedirectKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            OnRedirect(sender, e);
+        }
+    }
+
+    private void OnRedirect(object sender, RoutedEventArgs e)
+    {
+        var text = RedirectBox.Text.Trim();
+        if (text.Length == 0 || _runner is null)
+        {
+            return;
+        }
+
+        _runner.Redirect(text);
+        _log.Append(ActionKind.User, "redirect", text, null);
+        RedirectBox.Clear();
+        _safety.Resume();
+    }
+
+    private void OnPauseResume(object sender, RoutedEventArgs e)
+    {
+        if (_safety.State == SessionState.Paused)
+        {
+            _safety.Resume();
+        }
+        else
+        {
+            _safety.Pause("Paused from panel");
+        }
+    }
+
+    private void OnStop(object sender, RoutedEventArgs e) => _safety.Stop("Stop button");
+
+    private void OnSettings(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SettingsWindow(this, _settings);
+        if (dialog.ShowDialog() == true && dialog.Result is { } updated)
+        {
+            updated.Save(_settingsPath);
+            _settings = updated;
+            ShowMode();
+        }
+    }
+
+    // ---- UI helpers ------------------------------------------------------------------------------
 
     private Forms.NotifyIcon CreateTray()
     {
@@ -66,54 +278,27 @@ public partial class MainWindow : Window
         Top = area.Bottom - ActualHeight - 16;
     }
 
-    private void OnStart(object sender, RoutedEventArgs e)
+    private void ShowMode()
     {
-        var goal = string.IsNullOrWhiteSpace(GoalBox.Text) ? "demo" : GoalBox.Text.Trim();
-        var id = _safety.StartSession(goal);
-        _ = RunDemoSessionAsync(id, _safety.SessionToken);
-    }
-
-    private void OnPauseResume(object sender, RoutedEventArgs e)
-    {
-        if (_safety.State == SessionState.Paused)
+        var flags = new List<string> { _settings.Provider == "anthropic" ? _settings.Model + " · " + _settings.Effort : _settings.Model + " @ " + (_settings.BaseUrl ?? "?") };
+        if (_settings.DryRun)
         {
-            _safety.Resume();
+            flags.Add("dry run");
         }
-        else
-        {
-            _safety.Pause("Paused from panel");
-        }
-    }
 
-    private void OnStop(object sender, RoutedEventArgs e) => _safety.Stop("Stop button");
-
-    /// <summary>
-    /// Stand-in for the agent loop until M4: honours every checkpoint, never injects input.
-    /// </summary>
-    private async Task RunDemoSessionAsync(string sessionId, CancellationToken token)
-    {
-        try
+        if (_settings.Teaching)
         {
-            for (var i = 1; i <= 120; i++)
-            {
-                await _safety.CheckpointAsync(token).ConfigureAwait(false);
-                _log.Append(ActionKind.Tool, "noop", $"heartbeat {i}", sessionId);
-                await Task.Delay(TimeSpan.FromSeconds(1), token).ConfigureAwait(false);
-            }
+            flags.Add("teaching");
+        }
 
-            _safety.Stop("Demo finished");
-        }
-        catch (OperationCanceledException)
-        {
-            // Stopped by the user or the kill switch: nothing else to do.
-        }
+        ModeText.Text = string.Join(" · ", flags);
     }
 
     private void ShowState(SessionState state, string reason)
     {
         var (text, color) = state switch
         {
-            SessionState.Running => ("Running", Color.FromRgb(0x2E, 0x7D, 0x32)),
+            SessionState.Running => ("Running: Skywin is in control", Color.FromRgb(0x2E, 0x7D, 0x32)),
             SessionState.Paused => ("Paused: you have control", Color.FromRgb(0xEF, 0x6C, 0x00)),
             SessionState.Stopped => ("Stopped", Color.FromRgb(0xC6, 0x28, 0x28)),
             _ => ("Idle", Color.FromRgb(0x9E, 0x9E, 0x9E)),
@@ -127,17 +312,24 @@ public partial class MainWindow : Window
         var active = state is SessionState.Running or SessionState.Paused;
         StartButton.IsEnabled = !active;
         GoalBox.IsEnabled = !active;
+        SettingsButton.IsEnabled = !active;
+        RedirectRow.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
         PauseButton.IsEnabled = active;
         PauseButton.Content = state == SessionState.Paused ? "Resume" : "Pause";
         StopButton.IsEnabled = active;
-        _tray.Text = "Skywin: " + text; // NotifyIcon text is limited to 63 characters.
+        _tray.Text = Short("Skywin: " + text, 63);
+        if (active && WindowState == WindowState.Minimized)
+        {
+            ShowPanel();
+        }
     }
 
-    private void AddActivity(ActionRecord r)
+    private void AddActivity(ActionRecord r) =>
+        AddLine(string.Create(CultureInfo.InvariantCulture, $"{r.Kind,-7} {r.Name}{(r.Detail is null ? string.Empty : ": " + r.Detail)}"), r.Timestamp);
+
+    private void AddLine(string text, DateTimeOffset? at = null)
     {
-        var line = string.Create(
-            CultureInfo.InvariantCulture,
-            $"{r.Timestamp:HH:mm:ss}  {r.Kind,-7} {r.Name}{(r.Detail is null ? string.Empty : ": " + r.Detail)}");
+        var line = string.Create(CultureInfo.InvariantCulture, $"{at ?? DateTimeOffset.Now:HH:mm:ss}  {text}");
         Activity.Items.Add(line);
         while (Activity.Items.Count > MaxActivityRows)
         {
@@ -146,6 +338,8 @@ public partial class MainWindow : Window
 
         Activity.ScrollIntoView(line);
     }
+
+    private static string Short(string s, int max = 140) => s.Length <= max ? s : s[..(max - 1)] + "…";
 
     private void OnOpenLogs(object sender, RoutedEventArgs e)
     {
@@ -161,6 +355,15 @@ public partial class MainWindow : Window
             var n = _log.DeleteAll();
             Activity.Items.Clear();
             MessageBox.Show(this, $"Deleted {n} log file(s).", "Skywin");
+        }
+    }
+
+    private void OnForgetNotes(object sender, RoutedEventArgs e)
+    {
+        var answer = MessageBox.Show(this, "Delete the notes Skywin keeps about apps on this PC?", "Skywin", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (answer == MessageBoxResult.Yes)
+        {
+            _memory.Clear();
         }
     }
 }

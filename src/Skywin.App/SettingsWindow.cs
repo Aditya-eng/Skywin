@@ -1,0 +1,147 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Skywin.Agent;
+using Skywin.Core;
+
+namespace Skywin.App;
+
+/// <summary>Settings: provider, model, key (stored in Windows Credential Manager), modes and app lists.</summary>
+internal sealed class SettingsWindow : Window
+{
+    private readonly ComboBox _provider = Combo("anthropic", "openai-compatible");
+    private readonly TextBox _model = new();
+    private readonly TextBox _baseUrl = new();
+    private readonly ComboBox _effort = Combo("low", "medium", "high", "xhigh", "max");
+    private readonly PasswordBox _key = new();
+    private readonly TextBlock _keyState = new() { FontSize = 11, Foreground = Brushes.Gray };
+    private readonly CheckBox _images = new() { Content = "Send screenshots when the text view is not enough" };
+    private readonly CheckBox _dryRun = new() { Content = "Dry run: show what would happen, never act" };
+    private readonly CheckBox _teaching = new() { Content = "Teaching mode: point and explain instead of acting" };
+    private readonly ComboBox _speed = Combo("instant", "fast", "natural");
+    private readonly TextBox _reviewTimeout = new();
+    private readonly TextBox _blocked = MultiLine();
+    private readonly TextBox _review = MultiLine();
+    private readonly SkywinSettings _original;
+
+    public SettingsWindow(Window owner, SkywinSettings settings)
+    {
+        _original = settings;
+        Title = "Skywin settings";
+        Owner = owner;
+        Width = 460;
+        SizeToContent = SizeToContent.Height;
+        ResizeMode = ResizeMode.NoResize;
+        Topmost = true;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
+        FontSize = 13;
+
+        _provider.SelectedItem = settings.Provider;
+        _model.Text = settings.Model;
+        _baseUrl.Text = settings.BaseUrl ?? string.Empty;
+        _effort.SelectedItem = settings.Effort;
+        _images.IsChecked = settings.Images;
+        _dryRun.IsChecked = settings.DryRun;
+        _teaching.IsChecked = settings.Teaching;
+        _speed.SelectedItem = settings.MouseSpeed;
+        _reviewTimeout.Text = settings.ReviewTimeoutSeconds.ToString(CultureInfo.InvariantCulture);
+        _blocked.Text = string.Join(Environment.NewLine, settings.BlockedApps);
+        _review.Text = string.Join(Environment.NewLine, settings.ReviewApps);
+        _provider.SelectionChanged += (_, _) => ShowKeyState();
+        ShowKeyState();
+
+        var save = new Button { Content = "Save", Padding = new Thickness(18, 6, 18, 6), IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
+        var cancel = new Button { Content = "Cancel", Padding = new Thickness(18, 6, 18, 6), IsCancel = true };
+        save.Click += (_, _) => OnSave();
+
+        var panel = new StackPanel { Margin = new Thickness(16) };
+        void Add(string label, UIElement control)
+        {
+            panel.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 8, 0, 2) });
+            panel.Children.Add(control);
+        }
+
+        Add("Model provider", _provider);
+        Add("Model", _model);
+        Add("Base URL (OpenAI-compatible only, e.g. http://localhost:11434/v1)", _baseUrl);
+        Add("Effort (Anthropic)", _effort);
+        Add("API key (leave empty to keep the stored one)", _key);
+        panel.Children.Add(_keyState);
+        panel.Children.Add(Spaced(_images));
+        panel.Children.Add(Spaced(_dryRun));
+        panel.Children.Add(Spaced(_teaching));
+        Add("Mouse speed", _speed);
+        Add("Seconds to wait on a review prompt before denying", _reviewTimeout);
+        Add("Blocked apps (one process name per line)", _blocked);
+        Add("Apps where every action needs your OK", _review);
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
+        row.Children.Add(save);
+        row.Children.Add(cancel);
+        panel.Children.Add(row);
+        Content = new ScrollViewer { Content = panel, MaxHeight = SystemParameters.WorkArea.Height - 80, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    }
+
+    /// <summary>The saved settings, when the user pressed Save.</summary>
+    public SkywinSettings? Result { get; private set; }
+
+    private void ShowKeyState()
+    {
+        var provider = (string)_provider.SelectedItem;
+        var stored = CredentialStore.Read(CredentialStore.TargetFor(provider)) is { Length: > 0 };
+        _keyState.Text = stored
+            ? "A key is stored in Windows Credential Manager."
+            : provider == "anthropic"
+                ? "No key stored: Skywin will use ANTHROPIC_API_KEY or an `ant auth login` sign-in."
+                : "No key stored: Skywin will use OPENAI_API_KEY, or none (fine for Ollama / LM Studio).";
+    }
+
+    private void OnSave()
+    {
+        var provider = (string)_provider.SelectedItem;
+        if (_key.Password.Length > 0)
+        {
+            CredentialStore.Write(CredentialStore.TargetFor(provider), _key.Password.Trim());
+        }
+
+        static IReadOnlyList<string> Lines(TextBox t) =>
+            t.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+        Result = _original with
+        {
+            Provider = provider,
+            Model = string.IsNullOrWhiteSpace(_model.Text) ? new SkywinSettings().Model : _model.Text.Trim(),
+            BaseUrl = string.IsNullOrWhiteSpace(_baseUrl.Text) ? null : _baseUrl.Text.Trim(),
+            Effort = (string)_effort.SelectedItem,
+            Images = _images.IsChecked == true,
+            DryRun = _dryRun.IsChecked == true,
+            Teaching = _teaching.IsChecked == true,
+            MouseSpeed = (string)_speed.SelectedItem,
+            ReviewTimeoutSeconds = int.TryParse(_reviewTimeout.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var t) ? Math.Clamp(t, 5, 300) : 30,
+            BlockedApps = Lines(_blocked),
+            ReviewApps = Lines(_review),
+        };
+        DialogResult = true;
+    }
+
+    private static ComboBox Combo(params string[] items)
+    {
+        var c = new ComboBox();
+        foreach (var i in items)
+        {
+            c.Items.Add(i);
+        }
+
+        c.SelectedIndex = 0;
+        return c;
+    }
+
+    private static TextBox MultiLine() => new() { AcceptsReturn = true, Height = 70, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, TextWrapping = TextWrapping.NoWrap };
+
+    private static CheckBox Spaced(CheckBox c)
+    {
+        c.Margin = new Thickness(0, 8, 0, 0);
+        return c;
+    }
+}

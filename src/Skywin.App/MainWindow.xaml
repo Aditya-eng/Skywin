@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Skywin"
-        Width="400"
+        Width="420"
         SizeToContent="Height"
         ResizeMode="CanMinimize"
         Topmost="True"
@@ -13,17 +13,25 @@
         <StackPanel Margin="16">
 
             <!-- Status -->
-            <StackPanel Orientation="Horizontal">
-                <Ellipse x:Name="StatusDot" Width="12" Height="12" Fill="#9E9E9E" VerticalAlignment="Center" />
-                <TextBlock x:Name="StatusText" Margin="8,0,0,0" FontSize="16" FontWeight="SemiBold" Text="Idle" />
-            </StackPanel>
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Padding="10,3" Content="Settings" Click="OnSettings" x:Name="SettingsButton" />
+                <StackPanel Orientation="Horizontal">
+                    <Ellipse x:Name="StatusDot" Width="12" Height="12" Fill="#9E9E9E" VerticalAlignment="Center" />
+                    <TextBlock x:Name="StatusText" Margin="8,0,0,0" FontSize="16" FontWeight="SemiBold" Text="Idle" />
+                </StackPanel>
+            </DockPanel>
             <TextBlock x:Name="ReasonText" Margin="20,2,0,0" Foreground="#616161" TextWrapping="Wrap" Text="No session yet." />
+            <TextBlock x:Name="ModeText" Margin="20,2,0,0" Foreground="#757575" FontSize="11" TextWrapping="Wrap" />
 
             <!-- Goal -->
             <TextBlock Margin="0,16,0,4" Text="What should Skywin do?" />
-            <TextBox x:Name="GoalBox" Padding="6,4" Text="Demo: heartbeat only, no clicks or typing" />
-            <TextBlock Margin="0,4,0,0" Foreground="#757575" FontSize="11" TextWrapping="Wrap"
-                       Text="M1 build: the agent does not act yet. A demo session logs a heartbeat every second so you can try the safety controls." />
+            <TextBox x:Name="GoalBox" Padding="6,4" TextWrapping="Wrap" AcceptsReturn="False" KeyDown="OnGoalKeyDown" MaxHeight="90" VerticalScrollBarVisibility="Auto" />
+
+            <!-- Redirect during a task -->
+            <DockPanel x:Name="RedirectRow" Margin="0,6,0,0" Visibility="Collapsed">
+                <Button DockPanel.Dock="Right" Margin="6,0,0,0" Padding="10,3" Content="Tell" Click="OnRedirect" />
+                <TextBox x:Name="RedirectBox" Padding="6,3" KeyDown="OnRedirectKeyDown" ToolTip="Change or add to the task while it runs" />
+            </DockPanel>
 
             <!-- Controls -->
             <UniformGrid Margin="0,12,0,0" Columns="3">
@@ -34,15 +42,24 @@
             </UniformGrid>
             <TextBlock Margin="0,8,0,0" Foreground="#424242" TextWrapping="Wrap">
                 <Run FontWeight="SemiBold" Text="Esc Esc" /> stops at any time.
-                Moving the mouse or pressing a key pauses.
+                Moving the mouse or pressing a key pauses; press Resume to hand control back.
             </TextBlock>
 
+            <!-- Model -->
+            <TextBlock Margin="0,14,0,4" Text="Skywin says" />
+            <Border BorderBrush="#E0E0E0" BorderThickness="1" Background="White" Padding="8,6">
+                <ScrollViewer x:Name="ModelScroll" MaxHeight="110" VerticalScrollBarVisibility="Auto">
+                    <TextBlock x:Name="ModelText" TextWrapping="Wrap" Foreground="#212121" Text="…" />
+                </ScrollViewer>
+            </Border>
+
             <!-- Activity -->
-            <TextBlock Margin="0,16,0,4" Text="Activity (saved only on this PC)" />
-            <ListBox x:Name="Activity" Height="180" ScrollViewer.HorizontalScrollBarVisibility="Disabled" FontFamily="Cascadia Mono, Consolas" FontSize="11" />
+            <TextBlock Margin="0,14,0,4" Text="Activity (saved only on this PC)" />
+            <ListBox x:Name="Activity" Height="170" ScrollViewer.HorizontalScrollBarVisibility="Disabled" FontFamily="Cascadia Mono, Consolas" FontSize="11" />
             <StackPanel Margin="0,8,0,0" Orientation="Horizontal" HorizontalAlignment="Right">
                 <Button Padding="10,3" Content="Open log folder" Click="OnOpenLogs" />
                 <Button Margin="8,0,0,0" Padding="10,3" Content="Delete logs" Click="OnDeleteLogs" />
+                <Button Margin="8,0,0,0" Padding="10,3" Content="Forget app notes" Click="OnForgetNotes" />
             </StackPanel>
         </StackPanel>
     </Border>
