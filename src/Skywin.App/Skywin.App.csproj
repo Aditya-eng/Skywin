@@ -9,6 +9,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- WPF and WinForms both define Application, MessageBox, etc.; WinForms is only used for the tray icon. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Skywin.Core\Skywin.Core.csproj" />
     <ProjectReference Include="..\Skywin.Safety\Skywin.Safety.csproj" />
   </ItemGroup>

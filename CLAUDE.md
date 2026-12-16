@@ -73,7 +73,7 @@ Tool surface the model sees (keep it small and typed):
 - `wait_for(condition, timeout)`: wait on a UIA event or frame change, never a blind sleep
 - `ask_user(question)`, `done(summary)`
 
-Input goes through `SendInput`. Every injected event is tagged so our own hooks can tell it apart from the human's.
+Input goes through `SendInput`. Every injected event carries `dwExtraInfo = InputSignature.AgentTag` (0x534B5957, "SKYW"). Our hooks treat any event without that tag as the human, even if the OS marks it injected (on-screen keyboards and remote-desktop tools inject too). Any new code that calls `SendInput` must set the tag, or the agent will pause itself.
 
 ### Speed techniques (how we chase "live")
 1. Start planning on partial transcripts; execute the first safe step before the utterance ends, as Skydive does.
@@ -97,7 +97,7 @@ Input goes through `SendInput`. Every injected event is tagged so our own hooks 
   - UIA: FlaUI (UIA3), falling back to raw `System.Windows.Automation`/COM
   - Capture: Windows.Graphics.Capture via CsWinRT; Desktop Duplication via Vortice.Direct3D11
   - Input and hooks: P/Invoke (`SendInput`, `SetWindowsHookEx` WH_MOUSE_LL / WH_KEYBOARD_LL, `RegisterHotKey`), via CsWin32 source generator
-  - UI: WPF or WinUI 3 for the panel and the transparent overlay
+  - UI: WPF for the panel and the transparent overlay; WinForms `NotifyIcon` only for the tray (implicit `System.Windows.Forms`/`System.Drawing` usings are removed in the App csproj to avoid name clashes)
   - Audio: NAudio (WASAPI); ONNX Runtime for VAD; Whisper.net for STT
   - LLM clients: thin HttpClient + SSE/WebSocket adapters per provider behind one `IModelProvider` interface; no heavy agent framework
 - Tests: xUnit; UI tests drive a bundled sample WPF app and Notepad/Calculator inside a disposable Windows Sandbox where possible.
@@ -135,7 +135,7 @@ docs/                  design notes, progress log
 ## 6. Milestones
 
 - [x] **M0**: repo, CLAUDE.md, licence
-- [ ] **M1** Safety skeleton: .NET solution, tray app, kill switch, override detection, action log (no model yet)
+- [x] **M1** Safety skeleton: .NET solution, tray app, kill switch, override detection, action log (no model yet)
 - [ ] **M2** Perception: UIA snapshot → compact text, event diffs, WGC capture, set-of-marks; timing benchmarks
 - [ ] **M3** Actuation: SendInput + UIA pattern tools, typed tool schema, dry-run mode that only draws on the overlay
 - [ ] **M4** Step-mode agent with one hosted provider and text input; first end-to-end task (e.g. "open Notepad, write X, save to Desktop")
@@ -157,9 +157,12 @@ docs/                  design notes, progress log
 ## 8. Setup (dev machine)
 
 - Windows 11, .NET 10 SDK (`winget install Microsoft.DotNet.SDK.10`), Visual Studio 2022+ or VS Code with C# Dev Kit.
-- Not installed yet on the primary dev laptop as of 2026-12-16.
-- Build/test commands will be added here once M1 creates the solution.
+- Installed on the primary dev laptop (SDK 10.0.405, pinned in `global.json` with `latestFeature` roll-forward). In Git Bash, add `/c/Program Files/dotnet` to `PATH` if `dotnet` isn't found.
+- `dotnet build`: warnings are errors (`Directory.Build.props`).
+- `dotnet test`: all tests. `dotnet test --filter "Category!=Desktop"` skips tests that install real input hooks / inject F24 (use on CI or non-interactive sessions).
+- `dotnet run --project src/Skywin.App`: control panel + tray. Never inject Esc from scripts while testing; it can land in the wrong window (e.g. the terminal).
 
 ## 9. Status
 
-- 2026-12-16: repo created with this plan. Next step: M1, create `Skywin.sln` with `Skywin.App`, `Skywin.Core`, `Skywin.Safety`, and implement the Esc-Esc kill switch + physical-input override hook with tests.
+- Detailed handoff log: `docs/progress.md` (update it at every milestone).
+- 2026-12-16: M1 done (kill switch, takeover pause, agent input tag, checkpoint API, JSONL action log, WPF panel + tray, 35 tests). Next step: M2 perception; see the numbered list at the end of `docs/progress.md`.

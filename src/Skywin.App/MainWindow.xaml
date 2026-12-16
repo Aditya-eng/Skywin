@@ -1,12 +1,49 @@
-﻿<Window x:Class="Skywin.App.MainWindow"
+<Window x:Class="Skywin.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:local="clr-namespace:Skywin.App"
-        mc:Ignorable="d"
-        Title="MainWindow" Height="450" Width="800">
-    <Grid>
+        Title="Skywin"
+        Width="400"
+        SizeToContent="Height"
+        ResizeMode="CanMinimize"
+        Topmost="True"
+        FontFamily="Segoe UI Variable Text, Segoe UI"
+        FontSize="13"
+        Background="#FAFAFA">
+    <Border x:Name="Frame" BorderThickness="3" BorderBrush="Transparent">
+        <StackPanel Margin="16">
 
-    </Grid>
+            <!-- Status -->
+            <StackPanel Orientation="Horizontal">
+                <Ellipse x:Name="StatusDot" Width="12" Height="12" Fill="#9E9E9E" VerticalAlignment="Center" />
+                <TextBlock x:Name="StatusText" Margin="8,0,0,0" FontSize="16" FontWeight="SemiBold" Text="Idle" />
+            </StackPanel>
+            <TextBlock x:Name="ReasonText" Margin="20,2,0,0" Foreground="#616161" TextWrapping="Wrap" Text="No session yet." />
+
+            <!-- Goal -->
+            <TextBlock Margin="0,16,0,4" Text="What should Skywin do?" />
+            <TextBox x:Name="GoalBox" Padding="6,4" Text="Demo: heartbeat only, no clicks or typing" />
+            <TextBlock Margin="0,4,0,0" Foreground="#757575" FontSize="11" TextWrapping="Wrap"
+                       Text="M1 build: the agent does not act yet. A demo session logs a heartbeat every second so you can try the safety controls." />
+
+            <!-- Controls -->
+            <UniformGrid Margin="0,12,0,0" Columns="3">
+                <Button x:Name="StartButton" Margin="0,0,4,0" Padding="0,6" Content="Start" Click="OnStart" />
+                <Button x:Name="PauseButton" Margin="4,0" Padding="0,6" Content="Pause" Click="OnPauseResume" IsEnabled="False" />
+                <Button x:Name="StopButton" Margin="4,0,0,0" Padding="0,6" Content="Stop" Click="OnStop" IsEnabled="False"
+                        Background="#C62828" Foreground="White" FontWeight="SemiBold" />
+            </UniformGrid>
+            <TextBlock Margin="0,8,0,0" Foreground="#424242" TextWrapping="Wrap">
+                <Run FontWeight="SemiBold" Text="Esc Esc" /> stops at any time.
+                Moving the mouse or pressing a key pauses.
+            </TextBlock>
+
+            <!-- Activity -->
+            <TextBlock Margin="0,16,0,4" Text="Activity (saved only on this PC)" />
+            <ListBox x:Name="Activity" Height="180" ScrollViewer.HorizontalScrollBarVisibility="Disabled" FontFamily="Cascadia Mono, Consolas" FontSize="11" />
+            <StackPanel Margin="0,8,0,0" Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Padding="10,3" Content="Open log folder" Click="OnOpenLogs" />
+                <Button Margin="8,0,0,0" Padding="10,3" Content="Delete logs" Click="OnDeleteLogs" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
 </Window>
