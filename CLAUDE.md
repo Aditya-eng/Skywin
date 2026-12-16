@@ -140,7 +140,7 @@ docs/                  design notes, progress log
 
 - [x] **M0**: repo, CLAUDE.md, licence
 - [x] **M1** Safety skeleton: .NET solution, tray app, kill switch, override detection, action log (no model yet)
-- [x] **M2** Perception: UIA snapshot → compact text, event diffs, WGC capture, set-of-marks; timing benchmarks
+- [x] **M2** Perception: UIA snapshot → compact text, event diffs, screen capture (GDI now, WGC in M8), set-of-marks; timing benchmarks
 - [ ] **M3** Actuation: SendInput + UIA pattern tools, typed tool schema, dry-run mode that only draws on the overlay
 - [ ] **M4** Step-mode agent with one hosted provider and text input; first end-to-end task (e.g. "open Notepad, write X, save to Desktop")
 - [ ] **M5** Voice: WASAPI + VAD + local Whisper, push-to-talk, start-on-partial-transcript
