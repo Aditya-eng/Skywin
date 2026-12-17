@@ -15,6 +15,25 @@ public enum MarkShape
     Circle,
     Arrow,
     Label,
+    Highlight,
+    Line,
+    Step,
+}
+
+/// <summary>Named colours the agent can draw in.</summary>
+public static class MarkColors
+{
+    /// <summary>Colour for a name (pink, blue, green, orange, red, yellow, purple); pink for anything else.</summary>
+    public static Color Named(string? name) => name?.ToLowerInvariant() switch
+    {
+        "blue" => Color.FromRgb(0x29, 0x79, 0xFF),
+        "green" => Color.FromRgb(0x43, 0xA0, 0x47),
+        "orange" => Color.FromRgb(0xFB, 0x8C, 0x00),
+        "red" => Color.FromRgb(0xE5, 0x39, 0x35),
+        "yellow" => Color.FromRgb(0xFD, 0xD8, 0x35),
+        "purple" => Color.FromRgb(0x8E, 0x24, 0xAA),
+        _ => Color.FromRgb(0xE9, 0x1E, 0x63),
+    };
 }
 
 /// <summary>
@@ -31,7 +50,10 @@ public sealed partial class ScreenOverlay : IDisposable
     private static readonly Brush LabelBack = Frozen(Color.FromArgb(0xE6, 0x21, 0x21, 0x21));
 
     private readonly List<OverlayWindow> _windows = [];
-    private readonly List<(int X, int Y, int W, int H, MarkShape Shape, string? Text)> _marks = [];
+    private static readonly Brush ConfirmBrush = Frozen(Color.FromRgb(0xFB, 0x8C, 0x00));
+
+    private readonly List<Mark> _marks = [];
+    private (int X, int Y, int W, int H)? _confirmTarget;
     private readonly DispatcherTimer _cursorTimer;
     private (int X, int Y, int W, int H, string Label)? _preview;
     private DispatcherTimer? _previewTimer;
@@ -98,10 +120,23 @@ public sealed partial class ScreenOverlay : IDisposable
         Redraw();
     }
 
-    /// <summary>Adds a persistent mark (teaching mode, "show me where").</summary>
-    public void Annotate(MarkShape shape, int x, int y, int width, int height, string? text)
+    /// <summary>
+    /// Adds a persistent mark (teaching mode, "show me where"). <paramref name="to"/> is the far end
+    /// for arrows and lines: a point (width and height 0) or a rectangle the tip stops at.
+    /// </summary>
+    public void Annotate(MarkShape shape, int x, int y, int width, int height, string? text, Color? color = null, (int X, int Y, int W, int H)? to = null)
     {
-        _marks.Add((x, y, width, height, shape, text));
+        _marks.Add(new Mark(shape, x, y, width, height, text, Frozen(color ?? Color.FromRgb(0xE9, 0x1E, 0x63)), to));
+        Redraw();
+    }
+
+    /// <summary>Number of marks on screen.</summary>
+    public int MarkCount => _marks.Count;
+
+    /// <summary>Outlines the target of an action waiting for approval (null removes it).</summary>
+    public void SetConfirmTarget((int X, int Y, int W, int H)? target)
+    {
+        _confirmTarget = target;
         Redraw();
     }
 
@@ -109,6 +144,7 @@ public sealed partial class ScreenOverlay : IDisposable
     public void Clear()
     {
         _marks.Clear();
+        _confirmTarget = null;
         _preview = null;
         Redraw();
     }
@@ -141,7 +177,20 @@ public sealed partial class ScreenOverlay : IDisposable
 
             foreach (var m in _marks)
             {
-                DrawMark(c, m.Shape, P(m.X, m.Y), L(m.W), L(m.H), m.Text, Accent);
+                if (m.To is { } to && m.Shape is MarkShape.Arrow or MarkShape.Line)
+                {
+                    DrawConnector(c, m, P, L);
+                }
+                else
+                {
+                    DrawMark(c, m.Shape, P(m.X, m.Y), L(m.W), L(m.H), m.Text, m.Brush);
+                }
+            }
+
+            if (_confirmTarget is { } t && t.W > 0 && t.H > 0)
+            {
+                var at = P(t.X, t.Y);
+                Place(c, new Rectangle { Width = L(t.W) + 12, Height = L(t.H) + 12, Stroke = ConfirmBrush, StrokeThickness = 4, StrokeDashArray = [2, 1], RadiusX = 6, RadiusY = 6 }, at.X - 6, at.Y - 6);
             }
 
             if (_preview is { } p)
@@ -176,11 +225,85 @@ public sealed partial class ScreenOverlay : IDisposable
         }
     }
 
+    private static void DrawConnector(Canvas c, Mark m, Func<int, int, Point> p, Func<int, double> l)
+    {
+        var to = m.To!.Value;
+        var from = m.W > 0 && m.H > 0 ? p(m.X + (m.W / 2), m.Y + (m.H / 2)) : p(m.X, m.Y);
+        var target = to.W > 0 && to.H > 0 ? p(to.X + (to.W / 2), to.Y + (to.H / 2)) : p(to.X, to.Y);
+
+        // Stop at the edge of a target rectangle rather than covering it.
+        var tip = to.W > 0 && to.H > 0 ? EdgePoint(from, target, (l(to.W) / 2) + 6, (l(to.H) / 2) + 6) : target;
+        c.Children.Add(new Line { X1 = from.X, Y1 = from.Y, X2 = tip.X, Y2 = tip.Y, Stroke = m.Brush, StrokeThickness = 4, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round });
+        if (m.Shape == MarkShape.Arrow)
+        {
+            var dx = tip.X - from.X;
+            var dy = tip.Y - from.Y;
+            var len = Math.Max(Math.Sqrt((dx * dx) + (dy * dy)), 1);
+            var (ux, uy) = (dx / len, dy / len);
+            var back = new Point(tip.X - (ux * 18), tip.Y - (uy * 18));
+            c.Children.Add(new Polygon
+            {
+                Points = [tip, new Point(back.X - (uy * 9), back.Y + (ux * 9)), new Point(back.X + (uy * 9), back.Y - (ux * 9))],
+                Fill = m.Brush,
+            });
+        }
+
+        if (!string.IsNullOrWhiteSpace(m.Text))
+        {
+            DrawMark(c, MarkShape.Label, new Point(from.X, from.Y - 4), 0, 0, m.Text, m.Brush);
+        }
+    }
+
+    private static Point EdgePoint(Point from, Point center, double halfW, double halfH)
+    {
+        var dx = from.X - center.X;
+        var dy = from.Y - center.Y;
+        if (Math.Abs(dx) < 0.5 && Math.Abs(dy) < 0.5)
+        {
+            return center;
+        }
+
+        var scale = Math.Min(Math.Abs(dx) > 0.001 ? halfW / Math.Abs(dx) : double.MaxValue, Math.Abs(dy) > 0.001 ? halfH / Math.Abs(dy) : double.MaxValue);
+        return scale >= 1 ? from : new Point(center.X + (dx * scale), center.Y + (dy * scale));
+    }
+
     private static void DrawMark(Canvas c, MarkShape shape, Point at, double width, double height, string? text, Brush brush)
     {
         const double pad = 4;
         switch (shape)
         {
+            case MarkShape.Highlight:
+                var tint = ((SolidColorBrush)brush).Color;
+                Place(c, new Rectangle
+                {
+                    Width = Math.Max(width, 8) + (2 * pad),
+                    Height = Math.Max(height, 8) + (2 * pad),
+                    Fill = new SolidColorBrush(Color.FromArgb(0x48, tint.R, tint.G, tint.B)),
+                    Stroke = brush,
+                    StrokeThickness = 2,
+                    RadiusX = 4,
+                    RadiusY = 4,
+                }, at.X - pad, at.Y - pad);
+                break;
+            case MarkShape.Step:
+                // A numbered badge at the target's top-left corner; the label is the number.
+                var badge = new Border
+                {
+                    Width = 30,
+                    Height = 30,
+                    CornerRadius = new CornerRadius(15),
+                    Background = brush,
+                    BorderBrush = Brushes.White,
+                    BorderThickness = new Thickness(2),
+                    Child = new TextBlock { Text = string.IsNullOrWhiteSpace(text) ? "•" : text.Trim(), Foreground = Brushes.White, FontWeight = FontWeights.Bold, FontSize = 14, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+                };
+                Place(c, badge, at.X - 15, at.Y - 15);
+                if (width > 0 && height > 0)
+                {
+                    Place(c, new Rectangle { Width = width + (2 * pad), Height = height + (2 * pad), Stroke = brush, StrokeThickness = 2, RadiusX = 4, RadiusY = 4 }, at.X - pad, at.Y - pad);
+                }
+
+                return;
             case MarkShape.Box:
                 Place(c, new Rectangle { Width = Math.Max(width, 8) + (2 * pad), Height = Math.Max(height, 8) + (2 * pad), Stroke = brush, StrokeThickness = 3, RadiusX = 4, RadiusY = 4 }, at.X - pad, at.Y - pad);
                 break;
@@ -217,6 +340,8 @@ public sealed partial class ScreenOverlay : IDisposable
             Place(c, label, at.X, Math.Max(top, 2));
         }
     }
+
+    private sealed record Mark(MarkShape Shape, int X, int Y, int W, int H, string? Text, Brush Brush, (int X, int Y, int W, int H)? To);
 
     private static void Place(Canvas c, UIElement e, double x, double y)
     {

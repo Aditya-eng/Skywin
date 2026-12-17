@@ -1,13 +1,15 @@
 namespace Skywin.Agent;
 
 /// <summary>A mark the agent wants drawn on screen.</summary>
-/// <param name="Shape">circle, box, arrow or label.</param>
+/// <param name="Shape">circle, box, highlight, arrow, line, label or step.</param>
 /// <param name="X">Left (screen pixels).</param>
 /// <param name="Y">Top.</param>
 /// <param name="Width">Width (0 for a point).</param>
 /// <param name="Height">Height (0 for a point).</param>
 /// <param name="Text">Optional label.</param>
-public sealed record Annotation(string Shape, int X, int Y, int Width, int Height, string? Text);
+/// <param name="Color">Colour name, or null for the default.</param>
+/// <param name="To">Far end of an arrow or line: a point (size 0) or an element's bounds.</param>
+public sealed record Annotation(string Shape, int X, int Y, int Width, int Height, string? Text, string? Color = null, (int X, int Y, int W, int H)? To = null);
 
 /// <summary>UI services the agent uses: talking to the user and drawing on screen.</summary>
 public interface IAgentHost

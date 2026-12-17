@@ -59,6 +59,18 @@ public sealed record SkywinSettings
     /// <summary>Whisper model for local speech-to-text: tiny.en, base.en, small.en.</summary>
     public string WhisperModel { get; init; } = "base.en";
 
+    /// <summary>Gemini Live model for live mode (streams your voice and screen; acts while you talk).</summary>
+    public string LiveModel { get; init; } = "gemini-3.8-live";
+
+    /// <summary>Video frames per second sent in live mode (frames are only sent when the screen changes, plus a keep-alive).</summary>
+    public double LiveFps { get; init; } = 1;
+
+    /// <summary>
+    /// Mute the microphone while Skywin is speaking in live mode, so it does not hear itself
+    /// through the speakers. Turn off with headphones to be able to interrupt it by voice.
+    /// </summary>
+    public bool LiveEchoGuard { get; init; } = true;
+
     /// <summary>Default file location.</summary>
     public static string DefaultPath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Skywin", "settings.json");

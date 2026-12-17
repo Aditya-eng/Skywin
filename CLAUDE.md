@@ -181,3 +181,4 @@ docs/progress.md       handoff log
 - 2026-12-17: M6 + M7 done: click-through overlay hidden from capture (banner, cursor ring, action previews, teaching marks); review gates, injection scanner and per-app lists (126 tests). Next step: M8.
 - 2026-12-17: M8 done except a realtime provider: `wait until_text`, local model detection, per-app memory (128 tests). Next step: M9.
 - 2026-12-17: M9 done: task-suite benchmark (scripted: 15/15, 0.33 s per turn), publish script + zip, winget templates, CI workflow, README (129 tests). All milestones done except a realtime provider. Next step: run against a live model (see `docs/progress.md`).
+- 2026-12-18: in progress: live mode on Gemini Live (engine + benchmark working: 5/5 typed, median 1.1 s), freshness check, overlay confirm prompt, drawing tools, shared ToolDispatcher. Not yet wired into the panel; MCP server not started. Exact next steps: newest entry of `docs/progress.md`.

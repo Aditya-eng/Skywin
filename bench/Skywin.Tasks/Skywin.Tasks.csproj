@@ -14,6 +14,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Skywin.Agent\Skywin.Agent.csproj" />
     <ProjectReference Include="..\..\src\Skywin.Safety\Skywin.Safety.csproj" />
+    <ProjectReference Include="..\..\src\Skywin.Voice\Skywin.Voice.csproj" />
   </ItemGroup>
 
 </Project>

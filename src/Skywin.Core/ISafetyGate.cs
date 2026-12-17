@@ -17,7 +17,8 @@ public enum RiskLevel
 /// <param name="Summary">One line, e.g. "Click "Send" in Outlook".</param>
 /// <param name="Reason">Why it needs review.</param>
 /// <param name="App">Process name of the target app.</param>
-public sealed record ReviewRequest(string Summary, string Reason, string App);
+/// <param name="Target">Where on screen the action lands (physical pixels), so the prompt can appear right there; null when it has no place.</param>
+public sealed record ReviewRequest(string Summary, string Reason, string App, (int X, int Y, int Width, int Height)? Target = null);
 
 /// <summary>What the agent must pass through before acting. Implemented by the safety layer.</summary>
 public interface ISafetyGate

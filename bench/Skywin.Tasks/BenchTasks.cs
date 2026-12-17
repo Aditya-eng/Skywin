@@ -152,7 +152,7 @@ internal abstract partial class BenchTask
 
     private sealed class TypeAndSave : BenchTask
     {
-        private const string Text = "Meeting moved to 3 pm.";
+        private const string Text = "Meeting moved to Friday.";
         private readonly TextBox _notes;
         private string? _saved;
 

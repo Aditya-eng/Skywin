@@ -13,6 +13,9 @@ namespace Skywin.Actuation;
 /// <summary>Where an action is about to land, for the overlay to highlight.</summary>
 public sealed record ActionPreview(string Tool, PixelRect Target, string Label);
 
+/// <summary>The target changed since the model looked; the action was not performed.</summary>
+public sealed class StaleTargetException(string message) : Exception(message);
+
 /// <summary>Settings for <see cref="ActionExecutor"/>.</summary>
 public sealed record ExecutorOptions
 {
@@ -24,6 +27,13 @@ public sealed record ExecutorOptions
 
     /// <summary>How long a preview highlight shows before the action runs (0 = none).</summary>
     public TimeSpan PreviewDelay { get; init; } = TimeSpan.Zero;
+
+    /// <summary>
+    /// Re-check the target right before acting: an element that moved is followed to its new
+    /// place, one that is gone is refused, and a point whose pixels changed since the model's
+    /// last image is refused.
+    /// </summary>
+    public bool CheckFreshness { get; init; } = true;
 
     /// <summary>Points the agent must never click (default: anything on Skywin's own windows).</summary>
     public Func<int, int, bool> IsBlockedPoint { get; init; } = (x, y) => WindowList.IsOwn(WindowList.RootAt(x, y));
@@ -94,7 +104,8 @@ public sealed class ActionExecutor
             if (risk.Level == RiskLevel.NeedsReview)
             {
                 _log.Append(ActionKind.Safety, "review", $"{plan.Summary}: {risk.Reason}", SessionId);
-                var approved = await _gate.ReviewAsync(new ReviewRequest(plan.Summary, risk.Reason, plan.Context.App), ct).ConfigureAwait(false);
+                var target = plan.Highlight.IsEmpty ? ((int, int, int, int)?)null : (plan.Highlight.X, plan.Highlight.Y, plan.Highlight.Width, plan.Highlight.Height);
+                var approved = await _gate.ReviewAsync(new ReviewRequest(plan.Summary, risk.Reason, plan.Context.App, target), ct).ConfigureAwait(false);
                 _log.Append(ActionKind.User, approved ? "approved" : "declined", plan.Summary, SessionId);
                 if (!approved)
                 {
@@ -121,6 +132,11 @@ public sealed class ActionExecutor
             _log.Append(ActionKind.Tool, call.Name, plan.LogDetail, SessionId);
             await _observer.WaitForSettleAsync(_options.SettleQuiet, _options.SettleMax, ct).ConfigureAwait(false);
             return new ToolResult(call.Id, outcome);
+        }
+        catch (StaleTargetException ex)
+        {
+            _log.Append(ActionKind.Safety, "stale", $"{call.Name}: {ex.Message}", SessionId);
+            return new ToolResult(call.Id, $"Not done: {ex.Message}. Look at the current screen and try again.", IsError: true);
         }
         catch (Exception ex) when (ex is ToolArgumentException or FormatException or InvalidOperationException or COMException or Win32Exception or ArgumentException)
         {
@@ -175,6 +191,36 @@ public sealed class ActionExecutor
             throw new ToolArgumentException($"give \"{idName}\" or both \"{xName}\" and \"{yName}\"");
         }
 
+        // Re-resolves a target just before input goes out (see ExecutorOptions.CheckFreshness).
+        // Returns the point to use and a note for the model when the element had moved.
+        (int X, int Y, string Note) Fresh(UiNode? node, int x, int y)
+        {
+            if (!_options.CheckFreshness)
+            {
+                return (x, y, string.Empty);
+            }
+
+            if (node is not null)
+            {
+                var now = _observer.CurrentBounds(node.Id)
+                    ?? throw new StaleTargetException($"#{node.Id} {node.Role}{(node.Name.Length > 0 ? $" \"{Short(node.Name)}\"" : string.Empty)} is no longer on screen");
+                if (now == node.Bounds)
+                {
+                    return (x, y, string.Empty);
+                }
+
+                var (nx, ny) = now.Center;
+                return (nx, ny, string.Create(CultureInfo.InvariantCulture, $" (#{node.Id} had moved; used its new position {nx},{ny})"));
+            }
+
+            if (_observer.CheckPixelsFresh(x, y) is { } reason)
+            {
+                throw new StaleTargetException(reason);
+            }
+
+            return (x, y, string.Empty);
+        }
+
         void EnsureNotOwn(int x, int y)
         {
             if (_options.IsBlockedPoint(x, y))
@@ -199,10 +245,11 @@ public sealed class ActionExecutor
                 var summary = $"{(dbl ? "double-" : string.Empty)}{(button == "left" ? string.Empty : button + "-")}click{Describe(node)} at {x},{y} in {app}";
                 return new ActionPlan(Ctx(node), summary, summary, rect, async ct =>
                 {
-                    EnsureNotOwn(x, y);
+                    var (fx, fy, note) = Fresh(node, x, y);
+                    EnsureNotOwn(fx, fy);
                     await EnsureInputReachesAsync(ct).ConfigureAwait(false);
-                    await _input.ClickAsync(x, y, button, dbl, ct).ConfigureAwait(false);
-                    return "clicked";
+                    await _input.ClickAsync(fx, fy, button, dbl, ct).ConfigureAwait(false);
+                    return "clicked" + note;
                 });
             }
 
@@ -221,7 +268,8 @@ public sealed class ActionExecutor
                     if (node is not null && _observer.Actions.Focus(node.Id) is not null)
                     {
                         // No UIA focus support: click into the element instead.
-                        var (x, y) = node.Bounds.Center;
+                        var (cx, cy) = node.Bounds.Center;
+                        var (x, y, _) = Fresh(node, cx, cy);
                         EnsureNotOwn(x, y);
                         await _input.ClickAsync(x, y, "left", false, ct).ConfigureAwait(false);
                     }
@@ -276,10 +324,12 @@ public sealed class ActionExecutor
                 var summary = $"scroll {dir} {amount}{Describe(node)} in {app}";
                 return new ActionPlan(Ctx(node), summary, summary, rect, async ct =>
                 {
-                    EnsureNotOwn(x, y);
+                    // Scrolling over a window's middle (no target given) needs no pixel check.
+                    var (fx, fy, note) = node is null && !args.Has("x") ? (x, y, string.Empty) : Fresh(node, x, y);
+                    EnsureNotOwn(fx, fy);
                     await EnsureInputReachesAsync(ct).ConfigureAwait(false);
-                    await _input.ScrollAsync(x, y, down, right, ct).ConfigureAwait(false);
-                    return $"scrolled {dir}";
+                    await _input.ScrollAsync(fx, fy, down, right, ct).ConfigureAwait(false);
+                    return $"scrolled {dir}{note}";
                 });
             }
 
@@ -288,13 +338,17 @@ public sealed class ActionExecutor
                 var (x1, y1, r1) = PointArg("from_id", "from_x", "from_y");
                 var (x2, y2, _) = PointArg("to_id", "to_x", "to_y");
                 var summary = $"drag from {x1},{y1} to {x2},{y2} in {app}";
-                return new ActionPlan(Ctx(NodeArg("from_id")), summary, summary, r1, async ct =>
+                var fromNode = NodeArg("from_id");
+                var toNode = NodeArg("to_id");
+                return new ActionPlan(Ctx(fromNode), summary, summary, r1, async ct =>
                 {
-                    EnsureNotOwn(x1, y1);
-                    EnsureNotOwn(x2, y2);
+                    var (fx1, fy1, n1) = Fresh(fromNode, x1, y1);
+                    var (fx2, fy2, n2) = Fresh(toNode, x2, y2);
+                    EnsureNotOwn(fx1, fy1);
+                    EnsureNotOwn(fx2, fy2);
                     await EnsureInputReachesAsync(ct).ConfigureAwait(false);
-                    await _input.DragAsync(x1, y1, x2, y2, ct).ConfigureAwait(false);
-                    return "dragged";
+                    await _input.DragAsync(fx1, fy1, fx2, fy2, ct).ConfigureAwait(false);
+                    return "dragged" + n1 + n2;
                 });
             }
 

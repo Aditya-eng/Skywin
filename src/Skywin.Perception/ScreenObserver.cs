@@ -92,6 +92,10 @@ public sealed class ScreenObserver : IDisposable
             CultureInfo.InvariantCulture,
             $"<screen app=\"{target.ProcessName}\" window=\"{Escape(target.Title)}\" view=\"{(isDiff ? "changes" : "full")}\">\n");
         Last = new Observation(target, snapshot, header + text + "</screen>", isDiff);
+
+        // A new text view supersedes any earlier image: coordinates now come from this view.
+        // Screenshot() and live video set a fresh reference right after when there is one.
+        ReferenceFrame = null;
         return Last;
     }
 
@@ -105,11 +109,70 @@ public sealed class ScreenObserver : IDisposable
         }
 
         var frame = ScreenCapture.Capture(target.Bounds);
+        ReferenceFrame = frame;
         var marks = Last is { } o && o.Window.Handle == target.Handle
             ? SetOfMarks.MarkableNodes(o.Snapshot.Root, target.Bounds)
             : [];
         using var bmp = SetOfMarks.Draw(frame, marks);
         return SetOfMarks.EncodeJpeg(bmp, quality: 70);
+    }
+
+    /// <summary>
+    /// The last image the model saw (a screenshot or a live video frame). Actions aimed at
+    /// coordinates are checked against it so they do not land on something that changed since.
+    /// </summary>
+    public Frame? ReferenceFrame { get; set; }
+
+    /// <summary>
+    /// Where an element is now. Null when it no longer exists or has left the screen, so the
+    /// caller can refuse to act on a stale target.
+    /// </summary>
+    public PixelRect? CurrentBounds(int id)
+    {
+        if (!Reader.TryGetElement(id, out var element))
+        {
+            return null;
+        }
+
+        try
+        {
+            if (element.GetCurrentPropertyValue(UiaPropertyIds.IsOffscreen) is true)
+            {
+                return null;
+            }
+
+            return element.GetCurrentPropertyValue(UiaPropertyIds.BoundingRectangle) is double[] { Length: 4 } r && !double.IsInfinity(r[0]) && r[2] > 0 && r[3] > 0
+                ? new PixelRect((int)r[0], (int)r[1], (int)r[2], (int)r[3])
+                : null;
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            return null; // element no longer available
+        }
+    }
+
+    /// <summary>
+    /// Null when the pixels around a screen point look like they did in <see cref="ReferenceFrame"/>
+    /// (or there is no reference to compare with); otherwise a short reason.
+    /// </summary>
+    public string? CheckPixelsFresh(int x, int y)
+    {
+        if (ReferenceFrame is not { } reference || !Freshness.Covers(reference, x, y))
+        {
+            return null;
+        }
+
+        var region = Freshness.RegionAround(x, y, reference.Bounds);
+        if (region.IsEmpty)
+        {
+            return null;
+        }
+
+        var now = ScreenCapture.Capture(region);
+        var changed = Freshness.ChangedCells(reference, now, region);
+        return changed > Freshness.ChangedFraction
+            ? string.Create(CultureInfo.InvariantCulture, $"the screen around {x},{y} changed since your last view ({changed:P0} different)")
+            : null;
     }
 
     /// <summary>Finds an element from the last observation by id.</summary>
@@ -127,6 +190,7 @@ public sealed class ScreenObserver : IDisposable
     public void Reset()
     {
         Last = null;
+        ReferenceFrame = null;
         Registry.Clear();
     }
 

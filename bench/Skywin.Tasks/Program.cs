@@ -4,6 +4,7 @@
 //
 //   dotnet run -c Release --project bench/Skywin.Tasks -- --scripted   Skywin's own overhead (perfect oracle model)
 //   dotnet run -c Release --project bench/Skywin.Tasks                 your configured model (Settings / settings.json)
+//   dotnet run -c Release --project bench/Skywin.Tasks -- --live [--voice]   Gemini Live (typed goal, or the goal spoken by a Windows voice)
 //   options: --only <task>   --runs <n>   --settings <path>
 using System.Diagnostics;
 using System.Globalization;
@@ -38,6 +39,13 @@ safety.ReviewHandler = (req, _) =>
     Interlocked.Increment(ref reviews);
     return Task.FromResult(true);
 };
+
+if (argv.Contains("--live"))
+{
+    var code = await LiveBench.RunAsync(ui, safety, log, settings, only, runs, argv.Contains("--voice"));
+    ui.Dispose();
+    return code;
+}
 
 Console.WriteLine(scripted ? "Mode: scripted oracle (measures Skywin's perception + actuation overhead)" : $"Mode: live model {settings.Provider} / {settings.Model}");
 Console.WriteLine("Esc Esc stops. Don't touch the mouse or keyboard while it runs.\n");

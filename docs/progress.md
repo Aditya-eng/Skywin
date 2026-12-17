@@ -2,6 +2,26 @@
 
 Handoff notes so work can stop and resume cleanly. Newest first.
 
+## 2026-12-18 · Live mode (Gemini Live), freshness check, overlay confirm, drawing tools: in progress
+
+Done and working (not yet in the panel):
+- **Live mode engine**: `src/Skywin.Providers/GeminiLiveClient.cs` (WebSocket BidiGenerateContent: setup, mic audio 16 kHz PCM, JPEG frames, text, tool calls/results, transcripts, go-away + session resumption, context compression; schemas sanitised for Gemini) and `src/Skywin.Agent/LiveAgent.cs` (mic/frame/tool pumps, echo guard, 0-1000 frame coordinates mapped to screen pixels, silence watchdog that nudges once if the model goes quiet after you speak). `ILiveAudio` is the audio seam; `src/Skywin.Voice/PcmPlayer.cs` plays the 24 kHz replies.
+  - Model: `gemini-3.8-live` (AUDIO replies only; TEXT modality is rejected). Live models on the key: gemini-3.8-live, gemini-4-live, gemini-3.1-flash-live-preview, gemini-2.5-flash-native-audio-latest.
+  - Key: `ProviderFactory.GeminiKey` reads Credential Manager `Skywin:gemini`, then GEMINI_API_KEY, then the openai-compatible key when its base URL is Gemini's.
+  - Settings: `liveModel`, `liveFps`, `liveEchoGuard`.
+- **Live benchmark**: `bench/Skywin.Tasks -- --live [--voice]`. Typed: **5/5, median 1.09 s from request to done** (step mode with gemini-3.5-flash-lite: 5.3 s). Voice (Windows TTS streamed as mic audio): mostly passes, 0.6-1.9 s after the sentence ends; occasional silent model turns (hence the watchdog). The type-and-save note text is now "Meeting moved to Friday." (speech turned "3 pm" into "3:00 p.m.").
+- **Shared ToolDispatcher** (`src/Skywin.Agent/ToolDispatcher.cs`): step mode, live mode (and the MCP server, next) run tools the same way.
+- **Freshness check** (`ExecutorOptions.CheckFreshness`, on by default): before input goes out, an #id target is re-read (moved: follow it and tell the model; gone/offscreen: refuse with "Not done: ... look again"); a coordinate target is compared with the last image the model saw (`ScreenObserver.ReferenceFrame`, `Capture/Freshness.cs`: 64x64 region, 8x8 cells). Logged as safety "stale".
+- **Drawing tools** (tool schema change): `annotate` gained shapes highlight, line, step (numbered badge), `to_id/to_x/to_y` for arrows/lines between two things, `width/height` regions and `color`. Overlay draws them (`ScreenOverlay.Annotate(..., color, to)`).
+- **Overlay confirm**: `src/Skywin.Overlay/ConfirmPrompt.cs`: approval card next to the action's target (target outlined on the overlay), countdown, default deny, no focus steal, hidden from capture. `ReviewRequest` now carries `Target`.
+
+Not done yet (exact next steps, in order):
+1. Panel wiring (`src/Skywin.App/MainWindow.xaml(.cs)`): a "Live" button that starts `LiveAgent` with an `ILiveAudio` built from `WasapiMicSource` + `PcmPlayer`; show user/model transcripts; Tell box -> `LiveAgent.SendTextAsync`; resume the session when the user speaks after a takeover pause; switch `_safety.ReviewHandler` to `ConfirmPrompt.AskAsync(_overlay, request.Target, ...)`; map the new annotate fields (color via `MarkColors.Named`, `To`) in `MainWindow.Annotate`. Settings window: live model + Gemini key (store as `Skywin:gemini`).
+2. Update `tests/e2e/run-e2e.ps1`: the review prompt is now a top-level window named "Skywin needs your OK" (search the desktop's children, not the panel's).
+3. MCP server: new `src/Skywin.Mcp` (stdio JSON-RPC: initialize, tools/list, tools/call, ping), tools = ToolCatalog minus ask_user/done/say/remember via `ToolDispatcher`; hook + SafetyController + overlay + ConfirmPrompt on a WPF dispatcher thread; when paused by human input wait for ~2.5 s idle then resume; after Esc Esc require an on-screen OK before acting again. Add to Skywin.slnx; document `claude mcp add skywin -- <path>\Skywin.Mcp.exe`.
+4. Tests: GeminiLiveClient.Parse/BuildSetup, GeminiSchema.Sanitize, LiveAgent.MapCoordinates/LiveTools, Freshness.ChangedCells, executor stale/moved paths (Desktop), ConfirmPrompt.Place + timeout (Desktop), annotate resolution, MCP request handling.
+5. Run the full `dotnet test` (the desktop tests were not run for this checkpoint: a live benchmark was using the screen; the 99 non-interactive tests pass). Then republish (`scripts/publish.ps1`), README + CLAUDE.md status, commit, push.
+
 ## 2026-12-17 · First live-model run: Gemini, 5/5
 
 - Task suite against **gemini-3.5-flash-lite** through the OpenAI-compatible adapter (base URL `https://generativelanguage.googleapis.com/v1beta/openai`): **5/5 tasks succeeded**, median 5.3 s per task, 2.5 s per turn, 5.6k–14.8k tokens per task.
