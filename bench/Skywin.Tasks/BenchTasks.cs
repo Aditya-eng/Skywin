@@ -176,7 +176,10 @@ internal abstract partial class BenchTask
 
         public override string Goal => $"Type \"{Text}\" into the notes and save with Ctrl+S.";
 
-        public override bool Succeeded() => _saved == Text;
+        // Spoken requests carry no capitals or full stops, so compare words, not punctuation.
+        public override bool Succeeded() => _saved is not null && Normal(_saved) == Normal(Text);
+
+        private static string Normal(string s) => s.Trim().TrimEnd('.', '!').ToLowerInvariant();
 
         public override IReadOnlyList<Func<string, IEnumerable<ToolCall>>> Oracle =>
         [

@@ -25,6 +25,10 @@ internal sealed class SettingsWindow : Window
     private readonly CheckBox _speak = new() { Content = "Speak replies to spoken tasks" };
     private readonly ComboBox _whisper = Combo("tiny.en", "base.en", "small.en");
     private readonly TextBox _reviewTimeout = new();
+    private readonly ComboBox _liveModel = new() { IsEditable = true };
+    private readonly PasswordBox _geminiKey = new();
+    private readonly TextBlock _geminiState = new() { FontSize = 11, Foreground = Brushes.Gray, TextWrapping = TextWrapping.Wrap };
+    private readonly CheckBox _echoGuard = new() { Content = "Mute the mic while Skywin talks (turn off with headphones to interrupt by voice)" };
     private readonly TextBox _blocked = MultiLine();
     private readonly TextBox _review = MultiLine();
     private readonly SkywinSettings _original;
@@ -58,6 +62,16 @@ internal sealed class SettingsWindow : Window
         _reviewTimeout.Text = settings.ReviewTimeoutSeconds.ToString(CultureInfo.InvariantCulture);
         _blocked.Text = string.Join(Environment.NewLine, settings.BlockedApps);
         _review.Text = string.Join(Environment.NewLine, settings.ReviewApps);
+        foreach (var m in new[] { "gemini-3.8-live", "gemini-4-live", "gemini-3.1-flash-live-preview", "gemini-2.5-flash-native-audio-latest" })
+        {
+            _liveModel.Items.Add(m);
+        }
+
+        _liveModel.Text = settings.LiveModel;
+        _echoGuard.IsChecked = settings.LiveEchoGuard;
+        _geminiState.Text = ProviderFactory.GeminiKey(settings) is { Length: > 0 }
+            ? "A Gemini key is available (Credential Manager, GEMINI_API_KEY, or your Gemini provider key)."
+            : "No Gemini key yet: get one at aistudio.google.com and paste it here.";
         _provider.SelectionChanged += (_, _) => ShowKeyState();
         ShowKeyState();
 
@@ -99,6 +113,11 @@ internal sealed class SettingsWindow : Window
         panel.Children.Add(Spaced(_voiceOn));
         panel.Children.Add(Spaced(_speak));
         Add("Speech model (bigger is more accurate, slower; downloaded once)", _whisper);
+        panel.Children.Add(new TextBlock { Text = "Live mode (Gemini Live: talks back, acts while you speak)", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 16, 0, 0) });
+        Add("Live model", _liveModel);
+        Add("Gemini API key (leave empty to keep the stored one)", _geminiKey);
+        panel.Children.Add(_geminiState);
+        panel.Children.Add(Spaced(_echoGuard));
         Add("Seconds to wait on a review prompt before denying", _reviewTimeout);
         Add("Blocked apps (one process name per line)", _blocked);
         Add("Apps where every action needs your OK", _review);
@@ -156,6 +175,11 @@ internal sealed class SettingsWindow : Window
             CredentialStore.Write(CredentialStore.TargetFor(provider), _key.Password.Trim());
         }
 
+        if (_geminiKey.Password.Length > 0)
+        {
+            CredentialStore.Write(ProviderFactory.GeminiTarget, _geminiKey.Password.Trim());
+        }
+
         static IReadOnlyList<string> Lines(TextBox t) =>
             t.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
@@ -175,6 +199,8 @@ internal sealed class SettingsWindow : Window
             ReviewTimeoutSeconds = int.TryParse(_reviewTimeout.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var t) ? Math.Clamp(t, 5, 300) : 30,
             BlockedApps = Lines(_blocked),
             ReviewApps = Lines(_review),
+            LiveModel = string.IsNullOrWhiteSpace(_liveModel.Text) ? new SkywinSettings().LiveModel : _liveModel.Text.Trim(),
+            LiveEchoGuard = _echoGuard.IsChecked == true,
         };
         DialogResult = true;
     }

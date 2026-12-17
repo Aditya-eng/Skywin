@@ -14,6 +14,11 @@ dotnet publish "$repo/src/Skywin.App" -c Release -r $Runtime --self-contained tr
   -p:DebugType=none -p:PublishReadyToRun=true
 if ($LASTEXITCODE -ne 0) { throw "publish failed" }
 
+# The MCP server (Skywin.Mcp.exe) ships in the same folder and shares its runtime files.
+dotnet publish "$repo/src/Skywin.Mcp" -c Release -r $Runtime --self-contained true -o $out `
+  -p:DebugType=none -p:PublishReadyToRun=true
+if ($LASTEXITCODE -ne 0) { throw "publish (MCP server) failed" }
+
 Copy-Item "$repo/LICENSE", "$repo/README.md" $out
 $zip = "$repo/artifacts/$name.zip"
 if (Test-Path $zip) { Remove-Item $zip }

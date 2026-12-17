@@ -8,6 +8,7 @@
     <Project Path="src/Skywin.Agent/Skywin.Agent.csproj" />
     <Project Path="src/Skywin.App/Skywin.App.csproj" />
     <Project Path="src/Skywin.Core/Skywin.Core.csproj" />
+    <Project Path="src/Skywin.Mcp/Skywin.Mcp.csproj" />
     <Project Path="src/Skywin.Overlay/Skywin.Overlay.csproj" />
     <Project Path="src/Skywin.Perception/Skywin.Perception.csproj" />
     <Project Path="src/Skywin.Providers/Skywin.Providers.csproj" />

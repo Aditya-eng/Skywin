@@ -2,25 +2,26 @@
 
 Handoff notes so work can stop and resume cleanly. Newest first.
 
-## 2026-12-18 · Live mode (Gemini Live), freshness check, overlay confirm, drawing tools: in progress
+## 2026-12-18 · v0.2.0: live mode (Gemini Live), MCP server, freshness check, overlay confirm, drawing tools
 
-Done and working (not yet in the panel):
-- **Live mode engine**: `src/Skywin.Providers/GeminiLiveClient.cs` (WebSocket BidiGenerateContent: setup, mic audio 16 kHz PCM, JPEG frames, text, tool calls/results, transcripts, go-away + session resumption, context compression; schemas sanitised for Gemini) and `src/Skywin.Agent/LiveAgent.cs` (mic/frame/tool pumps, echo guard, 0-1000 frame coordinates mapped to screen pixels, silence watchdog that nudges once if the model goes quiet after you speak). `ILiveAudio` is the audio seam; `src/Skywin.Voice/PcmPlayer.cs` plays the 24 kHz replies.
-  - Model: `gemini-3.8-live` (AUDIO replies only; TEXT modality is rejected). Live models on the key: gemini-3.8-live, gemini-4-live, gemini-3.1-flash-live-preview, gemini-2.5-flash-native-audio-latest.
-  - Key: `ProviderFactory.GeminiKey` reads Credential Manager `Skywin:gemini`, then GEMINI_API_KEY, then the openai-compatible key when its base URL is Gemini's.
+What works (115 non-interactive tests pass; publish zip `artifacts/Skywin-0.2.0-win-x64.zip` has `Skywin.App.exe` and `Skywin.Mcp.exe`, both smoke-tested):
+- **Live mode** (panel **● Live**): `src/Skywin.Providers/GeminiLiveClient.cs` (WebSocket BidiGenerateContent: setup, 16 kHz mic PCM, JPEG frames, text, tool calls/results, transcripts, go-away + session resumption, sliding-window compression; schemas sanitised for Gemini) and `src/Skywin.Agent/LiveAgent.cs` (mic/frame/tool pumps, echo guard, 0-1000 frame coordinates mapped to screen pixels, silence watchdog nudges once when the model goes quiet after the user speaks, `Trace` event). App: `LiveAudio.cs` (WasapiMicSource + `Skywin.Voice/PcmPlayer.cs` for 24 kHz replies); Tell box sends text; speaking after a takeover pause resumes; transcripts shown under the goal box.
+  - Model `gemini-3.8-live` (AUDIO replies only; TEXT modality is rejected). Live models on the key: gemini-3.8-live, gemini-4-live, gemini-3.1-flash-live-preview, gemini-2.5-flash-native-audio-latest.
+  - Key: `ProviderFactory.GeminiKey`: Credential Manager `Skywin:gemini` (Settings → Live mode), then GEMINI_API_KEY, then the openai-compatible key when its base URL is Gemini's.
   - Settings: `liveModel`, `liveFps`, `liveEchoGuard`.
-- **Live benchmark**: `bench/Skywin.Tasks -- --live [--voice]`. Typed: **5/5, median 1.09 s from request to done** (step mode with gemini-3.5-flash-lite: 5.3 s). Voice (Windows TTS streamed as mic audio): mostly passes, 0.6-1.9 s after the sentence ends; occasional silent model turns (hence the watchdog). The type-and-save note text is now "Meeting moved to Friday." (speech turned "3 pm" into "3:00 p.m.").
-- **Shared ToolDispatcher** (`src/Skywin.Agent/ToolDispatcher.cs`): step mode, live mode (and the MCP server, next) run tools the same way.
-- **Freshness check** (`ExecutorOptions.CheckFreshness`, on by default): before input goes out, an #id target is re-read (moved: follow it and tell the model; gone/offscreen: refuse with "Not done: ... look again"); a coordinate target is compared with the last image the model saw (`ScreenObserver.ReferenceFrame`, `Capture/Freshness.cs`: 64x64 region, 8x8 cells). Logged as safety "stale".
-- **Drawing tools** (tool schema change): `annotate` gained shapes highlight, line, step (numbered badge), `to_id/to_x/to_y` for arrows/lines between two things, `width/height` regions and `color`. Overlay draws them (`ScreenOverlay.Annotate(..., color, to)`).
-- **Overlay confirm**: `src/Skywin.Overlay/ConfirmPrompt.cs`: approval card next to the action's target (target outlined on the overlay), countdown, default deny, no focus steal, hidden from capture. `ReviewRequest` now carries `Target`.
+  - Benchmark `bench/Skywin.Tasks -- --live [--voice]` (`SKYWIN_LIVE_TRACE=1` prints server events): typed **5/5, median 1.09 s** request→done (step mode with gemini-3.5-flash-lite: 5.3 s). Voice: 2-5/5 depending on run: the model sometimes ends a turn silently after a clear request (watchdog added; not yet measured with it on a quiet desk, because the user was using the PC during the last runs: one run shows "You took control (mouse moved)"). Frames are costly: ~8-12k input tokens per turn.
+- **MCP server** `src/Skywin.Mcp` + protocol in `src/Skywin.Agent/McpServer.cs` (stdio JSON-RPC: initialize, ping, tools/list, tools/call; `read_screen` + step-mode tools minus ask_user/done/say/remember; images as MCP image content). The user approves the client on screen at the start, after a takeover pause and after Esc Esc. `claude mcp add skywin -- <path>\Skywin.Mcp.exe`.
+- **Shared ToolDispatcher** (`src/Skywin.Agent/ToolDispatcher.cs`) used by step mode, live mode and MCP.
+- **Freshness check** (`ExecutorOptions.CheckFreshness`, default on): #id targets re-read just before input (moved → follow and say so; gone/offscreen → refuse "Not done: … look again"); coordinate targets compared with the model's last image (`ScreenObserver.ReferenceFrame`, `Capture/Freshness.cs`). Logged as safety "stale".
+- **Drawing tools** (tool schema change): `annotate` shapes circle, box, highlight, arrow, line, label, step; `to_id/to_x/to_y`, `width/height`, `color`.
+- **Overlay confirm** (`src/Skywin.Overlay/ConfirmPrompt.cs`): approval card beside the target (outlined), countdown, default deny, no focus steal, hidden from capture. Replaces the old review dialog; `ReviewRequest.Target` carries the place. `tests/e2e/run-e2e.ps1` updated to find it as a top-level window.
 
-Not done yet (exact next steps, in order):
-1. Panel wiring (`src/Skywin.App/MainWindow.xaml(.cs)`): a "Live" button that starts `LiveAgent` with an `ILiveAudio` built from `WasapiMicSource` + `PcmPlayer`; show user/model transcripts; Tell box -> `LiveAgent.SendTextAsync`; resume the session when the user speaks after a takeover pause; switch `_safety.ReviewHandler` to `ConfirmPrompt.AskAsync(_overlay, request.Target, ...)`; map the new annotate fields (color via `MarkColors.Named`, `To`) in `MainWindow.Annotate`. Settings window: live model + Gemini key (store as `Skywin:gemini`).
-2. Update `tests/e2e/run-e2e.ps1`: the review prompt is now a top-level window named "Skywin needs your OK" (search the desktop's children, not the panel's).
-3. MCP server: new `src/Skywin.Mcp` (stdio JSON-RPC: initialize, tools/list, tools/call, ping), tools = ToolCatalog minus ask_user/done/say/remember via `ToolDispatcher`; hook + SafetyController + overlay + ConfirmPrompt on a WPF dispatcher thread; when paused by human input wait for ~2.5 s idle then resume; after Esc Esc require an on-screen OK before acting again. Add to Skywin.slnx; document `claude mcp add skywin -- <path>\Skywin.Mcp.exe`.
-4. Tests: GeminiLiveClient.Parse/BuildSetup, GeminiSchema.Sanitize, LiveAgent.MapCoordinates/LiveTools, Freshness.ChangedCells, executor stale/moved paths (Desktop), ConfirmPrompt.Place + timeout (Desktop), annotate resolution, MCP request handling.
-5. Run the full `dotnet test` (the desktop tests were not run for this checkpoint: a live benchmark was using the screen; the 99 non-interactive tests pass). Then republish (`scripts/publish.ps1`), README + CLAUDE.md status, commit, push.
+Not verified yet (needs a quiet desktop: these tests inject input):
+1. Full `dotnet test` (Desktop/Speech categories) and `tests/e2e/run-e2e.ps1` after the review-prompt change.
+2. Live mode from the panel with a real microphone and speakers (only the engine and benchmark were run headless).
+3. Voice live benchmark with the silence watchdog: `bench/Skywin.Tasks -- --live --voice --runs 2`.
+
+Next step: run 1-3 above on a quiet desktop and fix what they find; then consider barge-in with echo cancellation (Windows communications capture) instead of the half-duplex echo guard, and a cheaper frame policy (crop to the active window, lower resolution) to cut tokens.
 
 ## 2026-12-17 · First live-model run: Gemini, 5/5
 

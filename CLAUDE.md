@@ -113,13 +113,14 @@ Alternatives considered: Python (pywinauto/uiautomation, fast to prototype, but 
 src/
   Skywin.App/          WPF panel, tray, settings, review / ask prompts, voice hotkey (composition root)
   Skywin.Core/         contracts: model events, tool schema (Tools/ToolCatalog.cs), settings, action log, safety gate
-  Skywin.Agent/        step-mode agent loop, system prompt, app memory, injection scanner, Credential Manager keys
+  Skywin.Agent/        step-mode loop, live-mode agent, tool dispatcher, MCP protocol, prompts, app memory, injection scanner, keys
   Skywin.Perception/   UIA snapshot + diff, change watcher, window list, capture, set-of-marks
   Skywin.Actuation/    SendInput, UIA pattern actions, window control, action executor, elevation check
   Skywin.Safety/       kill switch, takeover detection, held-input release, default risk policy
   Skywin.Voice/        WASAPI mic, energy VAD, local Whisper, Windows voices
   Skywin.Overlay/      click-through overlay hidden from capture
-  Skywin.Providers/    Anthropic SDK adapter, OpenAI-compatible adapter, local model detection
+  Skywin.Providers/    Anthropic SDK adapter, OpenAI-compatible adapter, Gemini Live client, local model detection
+  Skywin.Mcp/          MCP server exe (stdio) exposing Skywin's tools and safety layer to MCP clients
 tests/Skywin.Tests/    xUnit (traits: Desktop, Model, Speech); tests/e2e/ real app vs a scripted model
 bench/Skywin.Bench     perception timings (process names and numbers only)
 bench/Skywin.Tasks     task-suite benchmark (--scripted or a live model)
@@ -149,7 +150,7 @@ docs/progress.md       handoff log
 - [x] **M5** Voice: WASAPI + VAD + local Whisper, push-to-talk, start-on-partial-transcript
 - [x] **M6** Overlay annotations and teaching mode ("show me where to click")
 - [x] **M7** Review gates + prompt-injection handling + per-app policy UI
-- [x] **M8** Local model support (Ollama etc.), per-app memory cache, event-driven waits. Realtime "live mode" provider: not done (see progress log)
+- [x] **M8** Local model support (Ollama etc.), per-app memory cache, event-driven waits. Realtime "live mode": Gemini Live provider added 2026-12-18
 - [x] **M9** Benchmarks (Windows Agent Arena-style tasks + our own suite, time and success rate), MSIX/winget packaging, docs
 
 ## 7. Working conventions
@@ -181,4 +182,4 @@ docs/progress.md       handoff log
 - 2026-12-17: M6 + M7 done: click-through overlay hidden from capture (banner, cursor ring, action previews, teaching marks); review gates, injection scanner and per-app lists (126 tests). Next step: M8.
 - 2026-12-17: M8 done except a realtime provider: `wait until_text`, local model detection, per-app memory (128 tests). Next step: M9.
 - 2026-12-17: M9 done: task-suite benchmark (scripted: 15/15, 0.33 s per turn), publish script + zip, winget templates, CI workflow, README (129 tests). All milestones done except a realtime provider. Next step: run against a live model (see `docs/progress.md`).
-- 2026-12-18: in progress: live mode on Gemini Live (engine + benchmark working: 5/5 typed, median 1.1 s), freshness check, overlay confirm prompt, drawing tools, shared ToolDispatcher. Not yet wired into the panel; MCP server not started. Exact next steps: newest entry of `docs/progress.md`.
+- 2026-12-18: v0.2.0: live mode on Gemini Live (panel ● Live; bench 5/5 typed, median 1.1 s), MCP server (`Skywin.Mcp.exe`), freshness check, overlay confirm prompt, drawing tools, shared ToolDispatcher (115 non-interactive tests). Desktop tests, e2e and live mode with a real mic still to verify on a quiet desktop: see `docs/progress.md`.

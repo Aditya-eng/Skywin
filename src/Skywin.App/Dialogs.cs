@@ -8,59 +8,10 @@ using Skywin.Core;
 
 namespace Skywin.App;
 
-/// <summary>Small topmost prompts built in code: review (Allow/Deny with countdown) and ask_user.</summary>
+/// <summary>Small topmost prompts built in code: ask_user. (Review prompts are Skywin.Overlay.ConfirmPrompt.)</summary>
 internal static class Dialogs
 {
     private static readonly Brush Accent = new SolidColorBrush(Color.FromRgb(0xEF, 0x6C, 0x00));
-
-    /// <summary>
-    /// Shows a review prompt. Returns true only on an explicit Allow; Deny, closing the window,
-    /// the countdown running out and cancellation all return false (default deny).
-    /// </summary>
-    public static Task<bool> ReviewAsync(Window owner, ReviewRequest request, TimeSpan timeout, CancellationToken ct)
-    {
-        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var window = Shell(owner, "Skywin needs your OK");
-        var remaining = (int)Math.Ceiling(timeout.TotalSeconds);
-
-        var allow = new Button { Content = "Allow", Padding = new Thickness(18, 6, 18, 6), Margin = new Thickness(0, 0, 8, 0) };
-        var deny = new Button { Content = $"Deny ({remaining})", Padding = new Thickness(18, 6, 18, 6), IsDefault = true, IsCancel = true, FontWeight = FontWeights.SemiBold };
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-
-        void Finish(bool approved)
-        {
-            timer.Stop();
-            if (tcs.TrySetResult(approved))
-            {
-                window.Close();
-            }
-        }
-
-        timer.Tick += (_, _) =>
-        {
-            remaining--;
-            deny.Content = string.Create(CultureInfo.InvariantCulture, $"Deny ({remaining})");
-            if (remaining <= 0)
-            {
-                Finish(false);
-            }
-        };
-        allow.Click += (_, _) => Finish(true);
-        deny.Click += (_, _) => Finish(false);
-        window.Closed += (_, _) => Finish(false);
-        var reg = ct.Register(() => window.Dispatcher.BeginInvoke(() => Finish(false)));
-        _ = tcs.Task.ContinueWith(_ => reg.Dispose(), TaskScheduler.Default);
-
-        window.Content = Body(
-            new TextBlock { Text = request.Summary, FontSize = 15, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap },
-            new TextBlock { Text = "Why you are asked: " + request.Reason, Margin = new Thickness(0, 6, 0, 0), Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap },
-            new TextBlock { Text = "Nothing happens unless you press Allow.", Margin = new Thickness(0, 6, 0, 0), FontSize = 11, Foreground = Brushes.Gray },
-            Buttons(allow, deny));
-        timer.Start();
-        window.Show();
-        window.Activate();
-        return tcs.Task;
-    }
 
     /// <summary>Asks the user a question. Null when dismissed or cancelled.</summary>
     public static Task<string?> AskAsync(Window owner, string question, CancellationToken ct)

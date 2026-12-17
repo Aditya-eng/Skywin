@@ -39,8 +39,10 @@
             </DockPanel>
 
             <!-- Controls -->
-            <UniformGrid Margin="0,12,0,0" Columns="3">
+            <UniformGrid Margin="0,12,0,0" Columns="4">
                 <Button x:Name="StartButton" Margin="0,0,4,0" Padding="0,6" Content="Start" Click="OnStart" />
+                <Button x:Name="LiveButton" Margin="4,0" Padding="0,6" Content="● Live" Click="OnLive" Foreground="#C62828" FontWeight="SemiBold"
+                        ToolTip="Live mode: talk to Skywin and it acts while you speak (Gemini Live; streams your mic and screen while on)" />
                 <Button x:Name="PauseButton" Margin="4,0" Padding="0,6" Content="Pause" Click="OnPauseResume" IsEnabled="False" />
                 <Button x:Name="StopButton" Margin="4,0,0,0" Padding="0,6" Content="Stop" Click="OnStop" IsEnabled="False"
                         Background="#C62828" Foreground="White" FontWeight="SemiBold" />

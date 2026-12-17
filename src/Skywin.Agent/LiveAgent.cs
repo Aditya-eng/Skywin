@@ -127,6 +127,9 @@ public sealed class LiveAgent : IDisposable
     /// <summary>Raised after each tool call with its result.</summary>
     public event Action<ToolCall, ToolResult>? ToolCompleted;
 
+    /// <summary>Every server event as one short line (diagnostics; audio is summarised).</summary>
+    public event Action<string>? Trace;
+
     /// <summary>The tool list the live model gets: coordinates are 0-1000 across the video frame.</summary>
     public static IReadOnlyList<ToolSpec> LiveTools(bool teaching)
     {
@@ -328,6 +331,12 @@ public sealed class LiveAgent : IDisposable
     {
         await foreach (var e in client.Events.ReadAllAsync(ct).ConfigureAwait(false))
         {
+            Trace?.Invoke(e switch
+            {
+                LiveAudio a => $"audio {a.Pcm.Length / 48} ms",
+                LiveToolCalls c => "tools " + string.Join(", ", c.Calls.Select(x => x.Name + x.Input.GetRawText())),
+                _ => e.ToString(),
+            });
             switch (e)
             {
                 case LiveAudio a:
@@ -490,6 +499,7 @@ public sealed class LiveAgent : IDisposable
             }
 
             _nudged = true;
+            Trace?.Invoke("nudge");
             if (_client is { } c)
             {
                 _log.Append(ActionKind.Session, "live_nudge", "no reply after the user spoke", _executor.SessionId);

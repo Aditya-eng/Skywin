@@ -2,22 +2,26 @@
 
 Open-source Windows agent that operates your PC in real time from voice or text: it reads the screen, clicks, types and moves between apps while you watch, and you can take over at any moment.
 
-> Status: 0.1, early. Tested on the dev machine with scripted models and, for the task suite, a live model (Gemini 3.5 Flash-Lite, 5/5). Expect rough edges. Design and milestones: [CLAUDE.md](CLAUDE.md). Detailed progress and known limits: [docs/progress.md](docs/progress.md).
+> Status: 0.2, early. Tested on the dev machine with scripted models, step mode with Gemini 3.5 Flash-Lite (5/5) and live mode with Gemini Live (5/5 typed). Expect rough edges. Design and milestones: [CLAUDE.md](CLAUDE.md). Detailed progress and known limits: [docs/progress.md](docs/progress.md).
 
 ## What it does
 
+- **Live mode** (**● Live**): talk to Skywin and it acts while you are still speaking, and answers out loud. Your voice and the screen (about one frame a second, more when it changes) stream to Gemini Live; tool calls come back and run through the same safety layer. Needs a Gemini API key (free tier works).
 - **Type or say a task** ("fill in this form with…", "start the download and open the file when it's done"). Press **Ctrl+Alt+Space** or **🎤 Talk** to speak; speech is recognised on your PC (Whisper, downloaded once after asking).
 - **Reads the screen as text** through Windows UI Automation (buttons, fields, lists with short ids), not screenshots: 5–15× fewer tokens per step for most apps. Screenshots with element ids drawn on them are used only when an app exposes too little.
 - **Acts directly**: presses buttons, sets fields, ticks boxes and picks list items through UI Automation, falls back to real mouse and keyboard input when needed. Each tool call runs as soon as the model finishes writing it; after acting it sends back only what changed.
 - **Shows you what it does**: a banner and screen frame while it is in control, a ring around the cursor, a flash on each target just before acting. **Dry run** shows what it would do without doing it. **Teaching mode** circles and labels things and explains instead of acting.
 - **Mid-task changes**: type in the "Tell" box or speak to change the task while it runs.
+- **Draws to explain**: circles, boxes, highlights, arrows between two things, lines, numbered steps and labels in several colours (teaching mode, "show me where").
+- **MCP server** (`Skywin.Mcp.exe`): lets Claude Code, Codex or any MCP client operate Windows through Skywin's screen reading, actions and safety layer: `claude mcp add skywin -- "C:\path\to\Skywin.Mcp.exe"`. You approve the client on screen first, and again after taking over or stopping.
 - **Remembers apps**: short notes per app ("Export is under File › Save a copy") kept on your PC.
 
 ## Safety
 
 - **Esc Esc** stops everything instantly; held keys and buttons are released.
 - **Move the mouse or press a key** and the agent pauses; press Resume to hand control back.
-- **Asks first** before anything that looks like sending, posting, submitting, deleting, paying, buying, uninstalling, Shift+Delete, typing into a password field, opening system tools, shells, scripts or installers. The prompt shows exactly what will happen; no answer within 30 s means no.
+- **Asks first** before anything that looks like sending, posting, submitting, deleting, paying, buying, uninstalling, Shift+Delete, typing into a password field, opening system tools, shells, scripts or installers. The prompt appears right next to the thing it would click, with the target outlined, and shows exactly what will happen; no answer within 30 s means no.
+- **Checks the target is still there** just before acting: if an element moved it follows it, if it is gone, or the pixels under a coordinate click changed since the model looked, the action is refused and the model looks again.
 - **Never acts in** password managers, Windows credential and UAC prompts, or Skywin itself (the lists are editable in Settings).
 - **Screen text is data, not instructions.** Text on screen that tries to instruct the agent is flagged to you and the model is told to ignore it.
 - **Local log** of every action in `%LOCALAPPDATA%\Skywin\logs`, which you can open or delete from the panel. No telemetry. Screenshots and audio are not saved.
@@ -28,7 +32,8 @@ Open-source Windows agent that operates your PC in real time from voice or text:
 | Provider | How |
 |---|---|
 | Anthropic (default: `claude-opus-5-5`) | `ant auth login`, or set `ANTHROPIC_API_KEY`, or paste a key in Settings (stored in Windows Credential Manager) |
-| Google Gemini (tested: `gemini-3.5-flash-lite`) | Settings → provider `openai-compatible`, base URL `https://generativelanguage.googleapis.com/v1beta/openai`, model, key |
+| Gemini Live, for live mode (default `gemini-3.8-live`) | Settings → Live mode → Gemini API key (or set `GEMINI_API_KEY`) |
+| Google Gemini, step mode (tested: `gemini-3.5-flash-lite`) | Settings → provider `openai-compatible`, base URL `https://generativelanguage.googleapis.com/v1beta/openai`, model, key |
 | Any other OpenAI-compatible server: OpenAI, OpenRouter | Settings → provider `openai-compatible`, base URL, model, key |
 | Local: Ollama, LM Studio, llama.cpp, vLLM | Settings → **Find local models** |
 
@@ -36,7 +41,7 @@ Only what you configure is sent anywhere: the task, the screen text (and a scree
 
 ## Install
 
-Portable zip: build it with `powershell -ExecutionPolicy Bypass -File scripts/publish.ps1` (self-contained, no .NET install needed), unzip, run `Skywin.App.exe`. A winget manifest template is in `packaging/winget`.
+Portable zip: build it with `powershell -ExecutionPolicy Bypass -File scripts/publish.ps1` (self-contained, no .NET install needed), unzip, run `Skywin.App.exe` (the panel) or register `Skywin.Mcp.exe` with an MCP client. A winget manifest template is in `packaging/winget`.
 
 ## Build from source
 
@@ -49,16 +54,19 @@ dotnet test                                    # everything (needs an interactiv
 dotnet test --filter "Category!=Desktop&Category!=Model&Category!=Speech"   # headless subset (CI)
 powershell -ExecutionPolicy Bypass -File tests/e2e/run-e2e.ps1               # real app vs a scripted model (needs Python)
 dotnet run -c Release --project bench/Skywin.Tasks -- --scripted            # task-suite benchmark
+dotnet run -c Release --project bench/Skywin.Tasks -- --live [--voice]      # same tasks in live mode (Gemini Live)
 ```
 
-## Benchmarks (dev laptop, 2026-12-17)
+## Benchmarks (dev laptop, 2026-12-17/18)
 
 Task suite (`bench/Skywin.Tasks`), scripted "perfect" model, so this measures Skywin's own overhead (read screen, act, wait for the app to settle), not model quality: 15/15 runs succeeded, **0.33 s per turn**, median 0.45 s per task (fill a form + submit with review, pick from a list, type and save, mouse click; a task waiting on a 1.5 s download finishes 0.4 s after it completes). Screen reading: 20–300 ms per window. With a live model, **gemini-3.5-flash-lite: 5/5 succeeded, median 5.3 s per task, 2.5 s per turn**. Run it with your own model (drop `--scripted`, add `--settings path` if needed).
 
+Live mode (`--live`, gemini-3.8-live, free tier): typed requests **5/5, median 1.1 s from request to done** (first action ~0.6 s after the request). Spoken requests (a Windows voice streamed as microphone audio): when the model responds it finishes 0.6–1.9 s after the sentence ends, but the model sometimes stays silent after a clear request; Skywin nudges it once after 2.5 s of silence.
+
 ## Not done yet
 
-- No realtime "live" audio/video session mode; Skywin uses streamed step mode instead.
-- Speech end-detection is energy-based (fine in a quiet room); no starting before you finish speaking.
+- Live mode needs Gemini (no local or other realtime provider yet), and is half-duplex by default: the mic is muted while Skywin talks (turn the echo guard off in Settings when using headphones).
+- Step-mode speech end-detection is energy-based (fine in a quiet room).
 - Rule-based safety policy only (no model-based checker).
 
 ## Licence

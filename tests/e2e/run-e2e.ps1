@@ -31,7 +31,8 @@ try {
   $null = WaitFor $A::RootElement (P $A::NameProperty 'Skywin E2E target') 20 'the target window'
   (WaitFor $panel (P $A::AutomationIdProperty 'GoalBox') 5 'the goal box').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue("Put 'Skywin was here' in the name box and send it")
   (WaitFor $panel (P $A::AutomationIdProperty 'StartButton') 5 'Start').GetCurrentPattern($IP).Invoke()
-  $review = WaitFor $panel (P $A::NameProperty 'Skywin needs your OK') 20 'the review prompt'
+  # The approval prompt is its own top-level window next to the action's target.
+  $review = WaitFor $A::RootElement (New-Object System.Windows.Automation.AndCondition((P $A::NameProperty 'Skywin needs your OK'), (P $A::ProcessIdProperty $app.Id))) 20 'the review prompt'
   "review prompt shown"
   (WaitFor $review (P $A::NameProperty 'Allow') 5 'Allow').GetCurrentPattern($IP).Invoke()
   $status = WaitFor $panel (P $A::NameProperty 'Stopped') 20 'the session to stop'

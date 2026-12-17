@@ -60,6 +60,11 @@ internal static class LiveBench
                 });
                 var heard = new System.Text.StringBuilder();
                 agent.UserSaid += t => { lock (heard) { heard.Append(t); } };
+                if (Environment.GetEnvironmentVariable("SKYWIN_LIVE_TRACE") == "1")
+                {
+                    var t0 = Stopwatch.StartNew();
+                    agent.Trace += line => Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"      {t0.Elapsed.TotalSeconds,6:F2}  {(line.Length > 140 ? line[..140] : line)}"));
+                }
                 var clock = Stopwatch.StartNew();
                 var connected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 agent.Status += s =>

@@ -33,6 +33,7 @@ public partial class MainWindow : Window, IAgentHost
     private readonly string _settingsPath;
     private SkywinSettings _settings;
     private AgentRunner? _runner;
+    private LiveAgent? _live;
 
     /// <summary>Creates the panel.</summary>
     public MainWindow(SafetyController safety, JsonlActionLog log, ScreenObserver observer, AppMemory memory, SkywinSettings settings, string settingsPath)
@@ -46,7 +47,9 @@ public partial class MainWindow : Window, IAgentHost
         InitializeComponent();
 
         _safety.StateChanged += (state, reason) => Dispatcher.BeginInvoke(() => ShowState(state, reason));
-        _safety.ReviewHandler = (request, ct) => Dispatcher.Invoke(() => Dialogs.ReviewAsync(this, request, TimeSpan.FromSeconds(_settings.ReviewTimeoutSeconds), ct));
+        // The approval prompt appears next to the action's target, not in a separate dialog.
+        _safety.ReviewHandler = (request, ct) => Dispatcher.Invoke(() =>
+            ConfirmPrompt.AskAsync(_overlay, request.Target, request.Summary, "Why you are asked: " + request.Reason, TimeSpan.FromSeconds(_settings.ReviewTimeoutSeconds), ct));
         _log.Appended += r => Dispatcher.BeginInvoke(() => AddActivity(r));
 
         _tray = CreateTray();
@@ -119,9 +122,12 @@ public partial class MainWindow : Window, IAgentHost
             "circle" => MarkShape.Circle,
             "arrow" => MarkShape.Arrow,
             "label" => MarkShape.Label,
+            "highlight" => MarkShape.Highlight,
+            "line" => MarkShape.Line,
+            "step" => MarkShape.Step,
             _ => MarkShape.Box,
         };
-        _overlay?.Annotate(shape, annotation.X, annotation.Y, annotation.Width, annotation.Height, annotation.Text);
+        _overlay?.Annotate(shape, annotation.X, annotation.Y, annotation.Width, annotation.Height, annotation.Text, MarkColors.Named(annotation.Color), annotation.To);
         AddLine($"mark {annotation.Shape}{(annotation.Text is null ? string.Empty : ": " + annotation.Text)}");
     });
 
@@ -164,6 +170,21 @@ public partial class MainWindow : Window, IAgentHost
             return;
         }
 
+        var executor = CreateExecutor();
+
+        var runner = new AgentRunner(provider, _observer, executor, _safety, _log, this, _memory, new AgentOptions { Teaching = _settings.Teaching });
+        runner.ToolCompleted += (call, result) => Dispatcher.BeginInvoke(() => OnToolCompleted(call, result));
+        runner.InjectionSuspected += excerpt => Dispatcher.BeginInvoke(() =>
+            AddLine("⚠ on-screen text tried to instruct the agent (ignored): " + excerpt));
+        _runner = runner;
+
+        ModelText.Text = string.Empty;
+        var id = _safety.StartSession(goal);
+        _ = RunAsync(runner, goal, id, _safety.SessionToken);
+    }
+
+    private ActionExecutor CreateExecutor()
+    {
         // A short flash on each target before acting, so you can see what is about to happen.
         var options = new ExecutorOptions { PreviewDelay = TimeSpan.FromMilliseconds(_settings.DryRun ? 1200 : 150) };
         var executor = new ActionExecutor(_observer, _safety, new DefaultRiskPolicy(_settings), _log, options)
@@ -189,15 +210,92 @@ public partial class MainWindow : Window, IAgentHost
             }
         });
 
-        var runner = new AgentRunner(provider, _observer, executor, _safety, _log, this, _memory, new AgentOptions { Teaching = _settings.Teaching });
-        runner.ToolCompleted += (call, result) => Dispatcher.BeginInvoke(() => OnToolCompleted(call, result));
-        runner.InjectionSuspected += excerpt => Dispatcher.BeginInvoke(() =>
-            AddLine("⚠ on-screen text tried to instruct the agent (ignored): " + excerpt));
-        _runner = runner;
+        return executor;
+    }
+
+    private void OnLive(object sender, RoutedEventArgs e)
+    {
+        if (_live is not null)
+        {
+            _safety.Stop("Live mode off");
+            return;
+        }
+
+        var key = ProviderFactory.GeminiKey(_settings);
+        if (key is null)
+        {
+            MessageBox.Show(this, "Live mode uses Gemini Live. Add a Gemini API key in Settings (free at aistudio.google.com).", "Skywin", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        LiveAudio? audio = null;
+        try
+        {
+            audio = new LiveAudio();
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException or System.IO.IOException)
+        {
+            AddLine("No microphone or speakers available; live mode works with the Tell box only. (" + ex.Message + ")");
+        }
+
+        _overlay?.Clear();
+        var executor = CreateExecutor();
+        var live = new LiveAgent(_observer, executor, _log, this, _memory, audio, new LiveOptions
+        {
+            Model = _settings.LiveModel,
+            ApiKey = key,
+            Fps = _settings.LiveFps,
+            EchoGuard = _settings.LiveEchoGuard,
+            Teaching = _settings.Teaching,
+        });
+        var heard = new System.Text.StringBuilder();
+        live.UserSaid += text => Dispatcher.BeginInvoke(() =>
+        {
+            // Speaking to Skywin after taking over the mouse hands control back, like the Tell box.
+            if (_safety.State == SessionState.Paused)
+            {
+                _safety.Resume();
+            }
+
+            heard.Append(text);
+            VoiceText.Visibility = Visibility.Visible;
+            VoiceText.Text = "You: " + Short(heard.ToString().Trim(), 200);
+        });
+        live.Status += status => Dispatcher.BeginInvoke(() => ReasonText.Text = status);
+        live.ToolCompleted += (call, result) => Dispatcher.BeginInvoke(() =>
+        {
+            heard.Clear();
+            OnToolCompleted(call, result);
+        });
+        _live = live;
 
         ModelText.Text = string.Empty;
-        var id = _safety.StartSession(goal);
-        _ = RunAsync(runner, goal, id, _safety.SessionToken);
+        _spokenSession = false; // the live model speaks for itself
+        var id = _safety.StartSession("live mode");
+        _ = RunLiveAsync(live, audio, id, _safety.SessionToken);
+    }
+
+    private async Task RunLiveAsync(LiveAgent live, LiveAudio? audio, string sessionId, CancellationToken token)
+    {
+        string reason;
+        try
+        {
+            var outcome = await live.RunAsync(sessionId, token).ConfigureAwait(false);
+            reason = string.Create(CultureInfo.InvariantCulture, $"Live mode ended: {outcome.Reason} ({outcome.Actions} actions, {outcome.Elapsed.TotalMinutes:F1} min)");
+        }
+#pragma warning disable CA1031 // Any failure must still end the session and say why.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            reason = "Live mode error: " + ex.Message;
+            _log.Append(ActionKind.Session, "error", ex.GetType().Name + ": " + ex.Message, sessionId);
+        }
+
+        audio?.Dispose();
+        live.Dispose();
+        _live = null;
+        _safety.Stop(reason);
+        await Dispatcher.BeginInvoke(() => VoiceText.Visibility = Visibility.Collapsed);
     }
 
     private async Task RunAsync(AgentRunner runner, string goal, string sessionId, CancellationToken token)
@@ -245,12 +343,20 @@ public partial class MainWindow : Window, IAgentHost
     private void OnRedirect(object sender, RoutedEventArgs e)
     {
         var text = RedirectBox.Text.Trim();
-        if (text.Length == 0 || _runner is null)
+        if (text.Length == 0 || (_runner is null && _live is null))
         {
             return;
         }
 
-        _runner.Redirect(text);
+        if (_live is { } live)
+        {
+            _ = live.SendTextAsync(text, _safety.SessionToken);
+        }
+        else
+        {
+            _runner!.Redirect(text);
+        }
+
         _log.Append(ActionKind.User, "redirect", text, null);
         RedirectBox.Clear();
         _safety.Resume();
@@ -394,7 +500,7 @@ public partial class MainWindow : Window, IAgentHost
 
     private void ShowMode()
     {
-        var flags = new List<string> { _settings.Provider == "anthropic" ? _settings.Model + " · " + _settings.Effort : _settings.Model + " @ " + (_settings.BaseUrl ?? "?") };
+        var flags = new List<string> { _settings.Provider == "anthropic" ? _settings.Model + " · " + _settings.Effort : _settings.Model + " @ " + (_settings.BaseUrl ?? "?"), "live: " + _settings.LiveModel };
         if (_settings.DryRun)
         {
             flags.Add("dry run");
@@ -425,6 +531,9 @@ public partial class MainWindow : Window, IAgentHost
 
         var active = state is SessionState.Running or SessionState.Paused;
         StartButton.IsEnabled = !active;
+        LiveButton.IsEnabled = !active || _live is not null;
+        LiveButton.Content = _live is not null && active ? "■ Live" : "● Live";
+        MicButton.IsEnabled = _live is null;
         GoalBox.IsEnabled = !active;
         SettingsButton.IsEnabled = !active;
         RedirectRow.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
@@ -435,7 +544,11 @@ public partial class MainWindow : Window, IAgentHost
         switch (state)
         {
             case SessionState.Running:
-                _overlay?.SetBanner(_settings.Teaching ? "Skywin is showing you · Esc Esc stops" : "Skywin is in control · Esc Esc stops · move the mouse to take over", color);
+                _overlay?.SetBanner(
+                    _live is not null ? "Skywin is live · listening and watching the screen · Esc Esc stops"
+                    : _settings.Teaching ? "Skywin is showing you · Esc Esc stops"
+                    : "Skywin is in control · Esc Esc stops · move the mouse to take over",
+                    color);
                 _overlay?.SetCursorRing(!_settings.Teaching);
                 break;
             case SessionState.Paused:
