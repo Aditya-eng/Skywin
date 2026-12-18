@@ -2,6 +2,21 @@
 
 Handoff notes so work can stop and resume cleanly. Newest first.
 
+## 2026-12-18 (later) · Paused: findings from the user's real test, next fixes (no code changed yet)
+
+The user tested v0.2.0 (step mode, gemini-3.5-flash-lite) on "open chrome, open gmail, draft and send a mail". Causes from `%LOCALAPPDATA%\Skywin\logs\actions-2026-12-18.jsonl`:
+1. "Model error: Operation timed out (0x80131505)" / "(0x80040201)" are **UI Automation COMExceptions** from `ScreenObserver.Observe` -> `UiaTreeReader.ReadOnce` on Chrome's tree, not model errors. They escape to `MainWindow.RunAsync`'s catch and end the session. Fix: in `Observe`, catch COMException, retry once after ~300 ms, else return a stub observation (`view="unreadable"`, root-only snapshot, so NeedsPixels triggers a screenshot) and force a full read next time; relabel the catch-all as "Error" (or "Screen reading failed" for COMException).
+2. Clicks fail with "that point is covered by the Skywin panel": the Topmost panel sits over targets. Fix: in `CreateExecutor`, set `ExecutorOptions.IsBlockedPoint` so a point under the panel minimises the panel (when the overlay exists) and waits up to ~800 ms, instead of failing; restore it (without activating) when the session ends if the agent tucked it.
+3. The user wants **the panel to minimise when they click another window**. Plan: setting `AutoMinimize` (default true, checkbox in Settings). On `Deactivated`, a 300 ms DispatcherTimer; minimise if the panel is still inactive, the foreground window is not ours, and the state is not Running (agent-driven focus changes don't count; a user click during a run pauses first). Change the `StateChanged` "Rule 7" handler to pause only when there is no overlay (the overlay banner and frame are the indicator now); update CLAUDE.md rule 7 wording to match. In `Dialogs.cs`, don't set a minimised owner (`Owner = owner.IsVisible && owner.WindowState != Minimized ? owner : null`).
+4. `launch` of `chrome --profile-directory="Profile 1"` fails: `WindowControl.ShellOpenAsync` passes the whole command line as the file name. Fix: a `SplitCommand` helper (an existing file or URL as is; a quoted first token; the longest existing-file prefix; else split at the first space -> FileName + Arguments), with tests.
+5. MCP: `WindowList.Target()` picks the foreground window, which in MCP use is the client's terminal. Plan: in `Skywin.Mcp`, record the foreground window at startup if its process is a terminal or host (WindowsTerminal, cmd, powershell, pwsh, conhost, OpenConsole, Code, Claude, mintty) and have the `TargetSelector` skip it.
+
+**The user asked to use Claude (Opus 5.5, medium) instead of Gemini.** A live model is not required: step mode works with any tool-calling model. Two routes:
+- **Claude Code drives Skywin through the MCP server** (uses the Claude Code session itself, no API key; no voice): `claude mcp add skywin -s user -- "<publish dir>\Skywin.Mcp.exe"`, then restart Claude Code; pick Opus and medium effort in /model. Planned: register it for the user after republishing (path must be the final publish folder; a running server locks the exe).
+- **The panel with the Anthropic API** (voice and hotkey work): `AnthropicProvider` already does Opus 5.5 with adaptive thinking, effort medium, caching and fallbacks, but has never run against the real API. It needs a Console key (`ant auth login` is not installed here, and no ANTHROPIC_API_KEY is set): Settings -> provider anthropic -> paste key. The Claude Code subscription can't be used by the panel.
+
+Next steps when resumed: implement 1-5, add tests (SplitCommand, the stub observation), run the non-interactive tests, republish (consider 0.2.1), register the MCP server, update README and CLAUDE.md, commit and push, then tell the user when to test.
+
 ## 2026-12-18 · v0.2.0: live mode (Gemini Live), MCP server, freshness check, overlay confirm, drawing tools
 
 What works (115 non-interactive tests pass; publish zip `artifacts/Skywin-0.2.0-win-x64.zip` has `Skywin.App.exe` and `Skywin.Mcp.exe`, both smoke-tested):
