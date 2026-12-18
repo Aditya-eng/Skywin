@@ -2,6 +2,24 @@
 
 Handoff notes so work can stop and resume cleanly. Newest first.
 
+## 2026-12-18 · v0.2.1: fixes from the user's test; Claude via MCP
+
+Done (121 non-interactive tests pass; `artifacts/Skywin-0.2.1-win-x64` published and both exes smoke-tested):
+1. `ScreenObserver.Observe` no longer throws on UI Automation failures (Chrome timeouts 0x80131505 / 0x80040201): it retries once after 300 ms, then returns an `view="unreadable"` observation with a root-only snapshot (the agent then takes a screenshot) and forces a full read next time. The panel's catch-all now says "Error:" / "Couldn't read the screen:" instead of "Model error:".
+2. Panel auto-minimise (`settings.autoMinimize`, default on, checkbox in Settings):
+   - `Deactivated` + 300 ms timer -> minimise if another app's window is in front and the state isn't Running. Checked on the real desktop: starting Notepad in front of the panel minimises it.
+   - `ExecutorOptions.IsBlockedPoint` -> `TuckForAgent`: a target under the panel minimises the panel (only when the overlay exists) instead of failing; the panel comes back, without taking focus, when the session ends.
+   - Session start restores the panel; a pause no longer does.
+   - Rule 7 is reworded in CLAUDE.md: the overlay is the "in control" indicator; minimising pauses only without an overlay.
+   - Ask dialogs no longer take a minimised owner.
+3. `WindowControl.SplitCommand`: `launch chrome --profile-directory="Profile 1"` -> program + arguments (tests in `LaunchCommandTests`).
+4. MCP server: the window in front at startup, when it is a terminal or editor (WindowsTerminal, cmd, pwsh, Code, Claude...), is skipped as the target (`WindowList.TargetSkipping`).
+5. Registered in Claude Code at user scope: `claude mcp add skywin -s user -- <repo>\artifacts\Skywin-0.2.1-win-x64\Skywin.Mcp.exe` (remove with `claude mcp remove skywin -s user`). A new Claude Code session loads it. Republishing to the same folder fails while a session holds the exe.
+
+Not verified yet: the Desktop/Speech test categories and e2e (they inject input, and the user was at the PC); a full MCP session driven from Claude Code; the Anthropic provider against the real API (no Console key on this PC).
+
+Next step: the user tests (a) Claude Code + skywin MCP and (b) the panel with auto-minimise; then run the Desktop tests and e2e on a quiet desktop.
+
 ## 2026-12-18 (later) · Paused: findings from the user's real test, next fixes (no code changed yet)
 
 The user tested v0.2.0 (step mode, gemini-3.5-flash-lite) on "open chrome, open gmail, draft and send a mail". Causes from `%LOCALAPPDATA%\Skywin\logs\actions-2026-12-18.jsonl`:

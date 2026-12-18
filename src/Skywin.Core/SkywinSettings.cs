@@ -71,6 +71,12 @@ public sealed record SkywinSettings
     /// </summary>
     public bool LiveEchoGuard { get; init; } = true;
 
+    /// <summary>
+    /// Minimise the panel when you switch to another window, and when it covers something
+    /// Skywin is about to click. The on-screen banner still shows while Skywin is in control.
+    /// </summary>
+    public bool AutoMinimize { get; init; } = true;
+
     /// <summary>Default file location.</summary>
     public static string DefaultPath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Skywin", "settings.json");

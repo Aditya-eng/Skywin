@@ -27,6 +27,7 @@ public sealed class ScreenObserver : IDisposable
     private readonly UiaChangeWatcher _watcher = new();
     private readonly FormatOptions _format;
     private nint _watching;
+    private bool _unreadable;
 
     /// <summary>Creates an observer.</summary>
     public ScreenObserver(ReaderOptions? reader = null, FormatOptions? format = null)
@@ -61,9 +62,28 @@ public sealed class ScreenObserver : IDisposable
             return null;
         }
 
-        var snapshot = Reader.ReadWindow(target.Handle);
+        if (TryRead(target.Handle) is not { } snapshot)
+        {
+            // The app did not answer in time (busy browsers do this). Don't end the session:
+            // hand back a near-empty view, which makes the agent take a screenshot instead.
+            _unreadable = true;
+            ReferenceFrame = null;
+            var stub = new UiNode(0, "window", target.Title, null, null, target.Bounds, default, []);
+            Last = new Observation(target, new UiSnapshot(stub, target.ProcessName, 0, TimeSpan.Zero),
+                $"<screen app=\"{target.ProcessName}\" window=\"{Escape(target.Title)}\" view=\"unreadable\">\n" +
+                "(The app did not answer the accessibility request in time; it may still be loading. " +
+                "Use look to see it, or wait a moment and try again.)\n</screen>", false);
+            return Last;
+        }
+
         string text;
         var isDiff = false;
+        if (_unreadable)
+        {
+            forceFull = true;
+            _unreadable = false;
+        }
+
         if (!forceFull && Last is { } prev && prev.Window.Handle == target.Handle)
         {
             var diff = UiTreeDiff.Diff(prev.Snapshot.Root, snapshot.Root, _format);
@@ -97,6 +117,26 @@ public sealed class ScreenObserver : IDisposable
         // Screenshot() and live video set a fresh reference right after when there is one.
         ReferenceFrame = null;
         return Last;
+    }
+
+    /// <summary>Reads a window, retrying once after a short pause; null when UI Automation keeps failing.</summary>
+    private UiSnapshot? TryRead(nint hwnd)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return Reader.ReadWindow(hwnd);
+            }
+            catch (System.Runtime.InteropServices.COMException) when (attempt == 0)
+            {
+                Thread.Sleep(300);
+            }
+            catch (System.Runtime.InteropServices.COMException)
+            {
+                return null; // e.g. UIA_E_TIMEOUT 0x80131505, EVENT_E_ALL_SUBSCRIBERS_FAILED 0x80040201
+            }
+        }
     }
 
     /// <summary>Screenshot of the target window with element ids drawn on it, as JPEG.</summary>

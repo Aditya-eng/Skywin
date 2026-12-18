@@ -60,13 +60,47 @@ public static class WindowControl
     public static void Close(nint hwnd) => PostMessageW(hwnd, WM_CLOSE, 0, 0);
 
     /// <summary>
+    /// Splits what the model asked to start into a program and its arguments:
+    /// <c>chrome --profile-directory="Profile 1"</c> becomes <c>chrome</c> + the rest.
+    /// An existing path or a URL stays whole, even with spaces in it.
+    /// </summary>
+    public static (string File, string Arguments) SplitCommand(string target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        var t = target.Trim();
+        if (t.Length == 0 || File.Exists(t) || Directory.Exists(t) || (Uri.TryCreate(t, UriKind.Absolute, out var uri) && !uri.IsFile && !t.Contains(' ', StringComparison.Ordinal)))
+        {
+            return (t, string.Empty);
+        }
+
+        if (t[0] == '"')
+        {
+            var close = t.IndexOf('"', 1);
+            return close > 1 ? (t[1..close], t[(close + 1)..].Trim()) : (t.Trim('"'), string.Empty);
+        }
+
+        // "C:\Program Files\App\app.exe --flag": the longest prefix that is a real file wins.
+        for (var i = t.LastIndexOf(' '); i > 0; i = t.LastIndexOf(' ', i - 1))
+        {
+            if (File.Exists(t[..i]))
+            {
+                return (t[..i], t[(i + 1)..].Trim());
+            }
+        }
+
+        var space = t.IndexOf(' ', StringComparison.Ordinal);
+        return space < 0 ? (t, string.Empty) : (t[..space], t[(space + 1)..].Trim());
+    }
+
+    /// <summary>
     /// Starts an app or opens a file/URL through the shell, then waits up to
     /// <paramref name="timeout"/> for a new window to appear. Returns it, or null.
     /// </summary>
     public static async Task<WindowInfo?> ShellOpenAsync(string target, TimeSpan timeout, CancellationToken ct)
     {
         var before = WindowList.Visible().Select(w => w.Handle).ToHashSet();
-        using (Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }))
+        var (file, arguments) = SplitCommand(target);
+        using (Process.Start(new ProcessStartInfo(file, arguments) { UseShellExecute = true }))
         {
         }
 

@@ -50,7 +50,8 @@ internal static class Dialogs
     private static Window Shell(Window owner, string title) => new()
     {
         Title = title,
-        Owner = owner.IsVisible ? owner : null,
+        // A minimised owner would hide the prompt with it.
+        Owner = owner.IsVisible && owner.WindowState != WindowState.Minimized ? owner : null,
         Width = 420,
         SizeToContent = SizeToContent.Height,
         ResizeMode = ResizeMode.NoResize,

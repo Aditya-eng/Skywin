@@ -2,7 +2,7 @@
 
 Open-source Windows agent that operates your PC in real time from voice or text: it reads the screen, clicks, types and moves between apps while you watch, and you can take over at any moment.
 
-> Status: 0.2, early. Tested on the dev machine with scripted models, step mode with Gemini 3.5 Flash-Lite (5/5) and live mode with Gemini Live (5/5 typed). Expect rough edges. Design and milestones: [CLAUDE.md](CLAUDE.md). Detailed progress and known limits: [docs/progress.md](docs/progress.md).
+> Status: 0.2.1, early. Tested on the dev machine with scripted models, step mode with Gemini 3.5 Flash-Lite (5/5) and live mode with Gemini Live (5/5 typed). Expect rough edges. Design and milestones: [CLAUDE.md](CLAUDE.md). Detailed progress and known limits: [docs/progress.md](docs/progress.md).
 
 ## What it does
 
@@ -10,10 +10,11 @@ Open-source Windows agent that operates your PC in real time from voice or text:
 - **Type or say a task** ("fill in this form with…", "start the download and open the file when it's done"). Press **Ctrl+Alt+Space** or **🎤 Talk** to speak; speech is recognised on your PC (Whisper, downloaded once after asking).
 - **Reads the screen as text** through Windows UI Automation (buttons, fields, lists with short ids), not screenshots: 5–15× fewer tokens per step for most apps. Screenshots with element ids drawn on them are used only when an app exposes too little.
 - **Acts directly**: presses buttons, sets fields, ticks boxes and picks list items through UI Automation, falls back to real mouse and keyboard input when needed. Each tool call runs as soon as the model finishes writing it; after acting it sends back only what changed.
+- **Stays out of the way**: the panel minimises when you switch to another window, and when it sits over something Skywin needs to click (turn off in Settings).
 - **Shows you what it does**: a banner and screen frame while it is in control, a ring around the cursor, a flash on each target just before acting. **Dry run** shows what it would do without doing it. **Teaching mode** circles and labels things and explains instead of acting.
 - **Mid-task changes**: type in the "Tell" box or speak to change the task while it runs.
 - **Draws to explain**: circles, boxes, highlights, arrows between two things, lines, numbered steps and labels in several colours (teaching mode, "show me where").
-- **MCP server** (`Skywin.Mcp.exe`): lets Claude Code, Codex or any MCP client operate Windows through Skywin's screen reading, actions and safety layer: `claude mcp add skywin -- "C:\path\to\Skywin.Mcp.exe"`. You approve the client on screen first, and again after taking over or stopping.
+- **MCP server** (`Skywin.Mcp.exe`): lets Claude Code, Codex or any MCP client operate Windows through Skywin's screen reading, actions and safety layer: `claude mcp add skywin -- "C:\path\to\Skywin.Mcp.exe"`. You approve the client on screen first, and again after taking over or stopping. This is also how to use **Claude through your Claude Code plan** (no API key): ask Claude Code "use skywin to …". It works on the window behind the terminal.
 - **Remembers apps**: short notes per app ("Export is under File › Save a copy") kept on your PC.
 
 ## Safety
@@ -31,7 +32,7 @@ Open-source Windows agent that operates your PC in real time from voice or text:
 
 | Provider | How |
 |---|---|
-| Anthropic (default: `claude-opus-5-5`) | `ant auth login`, or set `ANTHROPIC_API_KEY`, or paste a key in Settings (stored in Windows Credential Manager) |
+| Anthropic (default: `claude-opus-5-5`, effort medium) | `ant auth login`, or set `ANTHROPIC_API_KEY`, or paste a Claude Console API key in Settings (stored in Windows Credential Manager). Billed per use; a Claude Code / claude.ai plan can't be used here (use the MCP server for that) |
 | Gemini Live, for live mode (default `gemini-3.8-live`) | Settings → Live mode → Gemini API key (or set `GEMINI_API_KEY`) |
 | Google Gemini, step mode (tested: `gemini-3.5-flash-lite`) | Settings → provider `openai-compatible`, base URL `https://generativelanguage.googleapis.com/v1beta/openai`, model, key |
 | Any other OpenAI-compatible server: OpenAI, OpenRouter | Settings → provider `openai-compatible`, base URL, model, key |

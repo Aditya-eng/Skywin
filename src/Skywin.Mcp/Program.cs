@@ -52,6 +52,16 @@ catch (System.ComponentModel.Win32Exception ex)
 
 using var safety = new SafetyController(hook, new SendInputReleaser(), log);
 using var observer = new ScreenObserver();
+// The client (Claude Code, Codex...) usually runs in a terminal that is in front when it
+// starts this server. Work on the window behind it, not on the client's own terminal.
+var clientWindow = Skywin.Perception.Uia.UiaTreeReader.ForegroundWindow();
+string[] hosts = ["WindowsTerminal", "OpenConsole", "conhost", "cmd", "powershell", "pwsh", "mintty", "wezterm-gui", "alacritty", "Code", "Cursor", "Claude", "Codex"];
+if (clientWindow != 0 && !hosts.Contains(Skywin.Perception.Windows.WindowList.ProcessOf(clientWindow), StringComparer.OrdinalIgnoreCase))
+{
+    clientWindow = 0;
+}
+
+observer.TargetSelector = () => Skywin.Perception.Windows.WindowList.TargetSkipping(clientWindow);
 var executor = new ActionExecutor(observer, safety, new DefaultRiskPolicy(settings), log, new ExecutorOptions { PreviewDelay = TimeSpan.FromMilliseconds(150) })
 {
     MouseSpeed = settings.MouseSpeed switch { "instant" => MouseSpeed.Instant, "natural" => MouseSpeed.Natural, _ => MouseSpeed.Fast },

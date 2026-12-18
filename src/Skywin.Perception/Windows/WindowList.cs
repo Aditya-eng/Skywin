@@ -54,6 +54,22 @@ public static partial class WindowList
         return visible.FirstOrDefault(w => w.Handle == fg) ?? (visible.Count > 0 ? visible[0] : null);
     }
 
+    /// <summary>
+    /// Like <see cref="Target"/>, but never <paramref name="skip"/> (e.g. the terminal an MCP
+    /// client runs in): then the front-most other window.
+    /// </summary>
+    public static WindowInfo? TargetSkipping(nint skip)
+    {
+        if (skip == 0)
+        {
+            return Target();
+        }
+
+        var fg = UiaTreeReader.ForegroundWindow();
+        var visible = Visible().Where(w => w.Handle != skip).ToList();
+        return visible.FirstOrDefault(w => w.Handle == fg) ?? (visible.Count > 0 ? visible[0] : null);
+    }
+
     /// <summary>True when the window belongs to this process (the Skywin panel or overlay).</summary>
     public static bool IsOwn(nint hwnd)
     {

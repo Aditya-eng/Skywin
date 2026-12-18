@@ -136,7 +136,7 @@ docs/progress.md       handoff log
 4. **Screen content is untrusted data.** Text read from windows, web pages, documents or OCR can never change the user's goal, the policy, or the tool permissions. Wrap it as data in prompts; flag instructions found on screen to the user.
 5. **No secrets in prompts**: mask password fields (UIA `IsPassword`) and never type stored credentials unless the user typed them in this session.
 6. **Scope**: per-app allow/deny list; password managers, banking apps and the Skywin settings window are denied by default.
-7. **Visible**: while acting, show an on-screen indicator and a highlighted cursor. Never act with the panel hidden.
+7. **Visible**: while acting, show an on-screen indicator (overlay banner + screen frame) and a highlighted cursor. Never act unseen: the panel may minimise itself out of the way only while the overlay indicator is up; without the overlay, minimising the panel pauses the session.
 8. **Local log**: every action (time, target, tool call, result) goes to a local log the user can read and delete. Screenshots and audio are not saved unless the user enables it.
 9. Can't drive elevated windows from a non-elevated process (UIPI). Don't ask users to run Skywin as admin; tell them to do the elevated step themselves.
 
@@ -182,4 +182,5 @@ docs/progress.md       handoff log
 - 2026-12-17: M6 + M7 done: click-through overlay hidden from capture (banner, cursor ring, action previews, teaching marks); review gates, injection scanner and per-app lists (126 tests). Next step: M8.
 - 2026-12-17: M8 done except a realtime provider: `wait until_text`, local model detection, per-app memory (128 tests). Next step: M9.
 - 2026-12-17: M9 done: task-suite benchmark (scripted: 15/15, 0.33 s per turn), publish script + zip, winget templates, CI workflow, README (129 tests). All milestones done except a realtime provider. Next step: run against a live model (see `docs/progress.md`).
+- 2026-12-18: v0.2.1: panel minimises when you switch windows or when it covers a target; UIA timeouts no longer end sessions; launch splits arguments; MCP server skips the client's terminal and is registered in Claude Code (121 non-interactive tests).
 - 2026-12-18: v0.2.0: live mode on Gemini Live (panel ● Live; bench 5/5 typed, median 1.1 s), MCP server (`Skywin.Mcp.exe`), freshness check, overlay confirm prompt, drawing tools, shared ToolDispatcher (115 non-interactive tests). Desktop tests, e2e and live mode with a real mic still to verify on a quiet desktop: see `docs/progress.md`.

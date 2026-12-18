@@ -2,7 +2,10 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Runtime.InteropServices;
 using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Threading;
 using System.Windows.Media;
 using Skywin.Actuation;
 using Skywin.Agent;
@@ -11,6 +14,8 @@ using Skywin.Core.Models;
 using Skywin.Core.Tools;
 using Skywin.Overlay;
 using Skywin.Perception;
+using Skywin.Perception.Uia;
+using Skywin.Perception.Windows;
 using Skywin.Safety;
 using Forms = System.Windows.Forms;
 
@@ -21,6 +26,7 @@ namespace Skywin.App;
 public partial class MainWindow : Window, IAgentHost
 {
     private const int MaxActivityRows = 300;
+    private const int SW_SHOWNOACTIVATE = 4;
 
     private readonly SafetyController _safety;
     private readonly JsonlActionLog _log;
@@ -34,6 +40,10 @@ public partial class MainWindow : Window, IAgentHost
     private SkywinSettings _settings;
     private AgentRunner? _runner;
     private LiveAgent? _live;
+    private readonly DispatcherTimer _tuckTimer = new() { Interval = TimeSpan.FromMilliseconds(300) };
+    private nint _panelHwnd;
+    private bool _tuckedForAgent;
+    private SessionState _shownState = SessionState.Idle;
 
     /// <summary>Creates the panel.</summary>
     public MainWindow(SafetyController safety, JsonlActionLog log, ScreenObserver observer, AppMemory memory, SkywinSettings settings, string settingsPath)
@@ -55,8 +65,24 @@ public partial class MainWindow : Window, IAgentHost
         _tray = CreateTray();
         _voice = new VoiceInput(this);
         _voice.HotkeyPressed += () => OnMic(this, new RoutedEventArgs());
+        // Get out of the way: minimise when you switch to another window (see TuckIfYouSwitched).
+        _tuckTimer.Tick += (_, _) =>
+        {
+            _tuckTimer.Stop();
+            TuckIfYouSwitched();
+        };
+        Deactivated += (_, _) =>
+        {
+            if (_settings.AutoMinimize)
+            {
+                _tuckTimer.Start();
+            }
+        };
+        Activated += (_, _) => _tuckTimer.Stop();
+
         Loaded += (_, _) =>
         {
+            _panelHwnd = new WindowInteropHelper(this).Handle;
             PlaceBottomRight();
             ShowMode();
             ApplyVoiceSetting();
@@ -70,12 +96,17 @@ public partial class MainWindow : Window, IAgentHost
             _tray.Dispose();
         };
 
-        // Rule 7: never act with the panel hidden.
+        // Rule 7: never act unseen. The overlay's banner and screen frame show that Skywin is in
+        // control even while the panel is minimised; without an overlay, minimising pauses.
         StateChanged += (_, _) =>
         {
-            if (WindowState == WindowState.Minimized && _safety.State == SessionState.Running)
+            if (WindowState != WindowState.Minimized)
             {
-                _safety.Pause("Panel minimized: Skywin never acts while hidden");
+                _tuckedForAgent = false;
+            }
+            else if (_safety.State == SessionState.Running && _overlay is null)
+            {
+                _safety.Pause("Panel minimized: Skywin never acts unseen");
             }
         };
     }
@@ -186,7 +217,12 @@ public partial class MainWindow : Window, IAgentHost
     private ActionExecutor CreateExecutor()
     {
         // A short flash on each target before acting, so you can see what is about to happen.
-        var options = new ExecutorOptions { PreviewDelay = TimeSpan.FromMilliseconds(_settings.DryRun ? 1200 : 150) };
+        var options = new ExecutorOptions
+        {
+            PreviewDelay = TimeSpan.FromMilliseconds(_settings.DryRun ? 1200 : 150),
+            // A point under the panel: move the panel out of the way instead of failing the action.
+            IsBlockedPoint = (x, y) => WindowList.IsOwn(WindowList.RootAt(x, y)) && !TuckForAgent(x, y),
+        };
         var executor = new ActionExecutor(_observer, _safety, new DefaultRiskPolicy(_settings), _log, options)
         {
             DryRun = _settings.DryRun,
@@ -314,7 +350,7 @@ public partial class MainWindow : Window, IAgentHost
         catch (Exception ex)
 #pragma warning restore CA1031
         {
-            reason = "Model error: " + ex.Message;
+            reason = (ex is System.Runtime.InteropServices.COMException ? "Couldn't read the screen: " : "Error: ") + ex.Message;
             _log.Append(ActionKind.Session, "error", ex.GetType().Name + ": " + ex.Message, sessionId);
         }
 
@@ -565,11 +601,68 @@ public partial class MainWindow : Window, IAgentHost
 
                 break;
         }
-        if (active && WindowState == WindowState.Minimized)
+        // A new session brings the panel back; a pause (you took over) or the agent's own
+        // tucking does not. When the agent tucked it, show it again once the session ends.
+        if (state == SessionState.Running && _shownState is SessionState.Idle or SessionState.Stopped && WindowState == WindowState.Minimized)
         {
             ShowPanel();
         }
+        else if (!active && _tuckedForAgent && WindowState == WindowState.Minimized)
+        {
+            _tuckedForAgent = false;
+            _ = ShowWindow(_panelHwnd, SW_SHOWNOACTIVATE);
+        }
+
+        _shownState = state;
     }
+
+    /// <summary>
+    /// Minimises the panel shortly after you switched to another window. Not while Skywin is
+    /// acting: its own window switches don't count (a click of yours pauses it first anyway).
+    /// </summary>
+    private void TuckIfYouSwitched()
+    {
+        if (!_settings.AutoMinimize || IsActive || WindowState == WindowState.Minimized || _safety.State == SessionState.Running)
+        {
+            return;
+        }
+
+        var foreground = UiaTreeReader.ForegroundWindow();
+        if (foreground != 0 && !WindowList.IsOwn(foreground))
+        {
+            WindowState = WindowState.Minimized;
+        }
+    }
+
+    /// <summary>
+    /// Called from the executor when an action's point is under a Skywin window. Minimises the
+    /// panel if it is the one in the way. True when the point is clear afterwards.
+    /// </summary>
+    private bool TuckForAgent(int x, int y)
+    {
+        if (!_settings.AutoMinimize || _overlay is null || _panelHwnd == 0 || WindowList.RootAt(x, y) != _panelHwnd)
+        {
+            return false;
+        }
+
+        Dispatcher.Invoke(() =>
+        {
+            _tuckTimer.Stop();
+            WindowState = WindowState.Minimized;
+            _tuckedForAgent = true;
+            AddLine("panel minimised: it was over what Skywin is clicking (Esc Esc still stops)");
+        });
+        for (var i = 0; i < 20 && WindowList.RootAt(x, y) == _panelHwnd; i++)
+        {
+            Thread.Sleep(40);
+        }
+
+        return !WindowList.IsOwn(WindowList.RootAt(x, y));
+    }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ShowWindow(nint hwnd, int command);
 
     private void AddActivity(ActionRecord r) =>
         AddLine(string.Create(CultureInfo.InvariantCulture, $"{r.Kind,-7} {r.Name}{(r.Detail is null ? string.Empty : ": " + r.Detail)}"), r.Timestamp);

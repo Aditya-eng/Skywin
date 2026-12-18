@@ -28,6 +28,7 @@ internal sealed class SettingsWindow : Window
     private readonly ComboBox _liveModel = new() { IsEditable = true };
     private readonly PasswordBox _geminiKey = new();
     private readonly TextBlock _geminiState = new() { FontSize = 11, Foreground = Brushes.Gray, TextWrapping = TextWrapping.Wrap };
+    private readonly CheckBox _autoMinimize = new() { Content = "Minimise this panel when I switch to another window (and when it is in Skywin's way)" };
     private readonly CheckBox _echoGuard = new() { Content = "Mute the mic while Skywin talks (turn off with headphones to interrupt by voice)" };
     private readonly TextBox _blocked = MultiLine();
     private readonly TextBox _review = MultiLine();
@@ -69,6 +70,7 @@ internal sealed class SettingsWindow : Window
 
         _liveModel.Text = settings.LiveModel;
         _echoGuard.IsChecked = settings.LiveEchoGuard;
+        _autoMinimize.IsChecked = settings.AutoMinimize;
         _geminiState.Text = ProviderFactory.GeminiKey(settings) is { Length: > 0 }
             ? "A Gemini key is available (Credential Manager, GEMINI_API_KEY, or your Gemini provider key)."
             : "No Gemini key yet: get one at aistudio.google.com and paste it here.";
@@ -110,6 +112,7 @@ internal sealed class SettingsWindow : Window
         panel.Children.Add(Spaced(_dryRun));
         panel.Children.Add(Spaced(_teaching));
         Add("Mouse speed", _speed);
+        panel.Children.Add(Spaced(_autoMinimize));
         panel.Children.Add(Spaced(_voiceOn));
         panel.Children.Add(Spaced(_speak));
         Add("Speech model (bigger is more accurate, slower; downloaded once)", _whisper);
@@ -201,6 +204,7 @@ internal sealed class SettingsWindow : Window
             ReviewApps = Lines(_review),
             LiveModel = string.IsNullOrWhiteSpace(_liveModel.Text) ? new SkywinSettings().LiveModel : _liveModel.Text.Trim(),
             LiveEchoGuard = _echoGuard.IsChecked == true,
+            AutoMinimize = _autoMinimize.IsChecked == true,
         };
         DialogResult = true;
     }
