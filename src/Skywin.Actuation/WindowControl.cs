@@ -18,6 +18,24 @@ public static class WindowControl
     }
 
     /// <summary>Makes a window the foreground window. Returns true when it is.</summary>
+    /// <summary>
+    /// Waits until a new browser window shows a page title (not "New Tab" or blank), up to the
+    /// limit, so the first look at the page sees the page and not an empty tab.
+    /// </summary>
+    public static async Task<string> WaitForPageTitleAsync(nint hwnd, string title, TimeSpan limit, CancellationToken ct)
+    {
+        var clock = Stopwatch.StartNew();
+        while (clock.Elapsed < limit && (title.Length == 0 || title.StartsWith("New Tab", StringComparison.OrdinalIgnoreCase)
+            || title.StartsWith("about:", StringComparison.OrdinalIgnoreCase) || title.StartsWith("Untitled", StringComparison.OrdinalIgnoreCase)
+            || title.StartsWith("http", StringComparison.OrdinalIgnoreCase)))
+        {
+            await Task.Delay(150, ct).ConfigureAwait(false);
+            title = Perception.Windows.WindowList.Title(hwnd);
+        }
+
+        return title;
+    }
+
     public static async Task<bool> FocusAsync(nint hwnd, CancellationToken ct)
     {
         if (InputInjector.ForegroundRoot() == hwnd)

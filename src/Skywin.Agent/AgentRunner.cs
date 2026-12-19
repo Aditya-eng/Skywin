@@ -91,6 +91,8 @@ public sealed class AgentRunner
         {
             _executor.PreferredBrowser = browser;
         }
+
+        _executor.PreferPrivate |= Browsers.MentionsPrivate(instruction);
     }
 
     /// <summary>Runs one task to completion, cancellation or the turn limit.</summary>
@@ -100,6 +102,7 @@ public sealed class AgentRunner
         var clock = Stopwatch.StartNew();
         _executor.SessionId = sessionId;
         _executor.PreferredBrowser = Browsers.Mentioned(goal);
+        _executor.PreferPrivate = Browsers.MentionsPrivate(goal);
         _observer.Reset();
         int turns = 0, actions = 0, inTok = 0, outTok = 0;
 

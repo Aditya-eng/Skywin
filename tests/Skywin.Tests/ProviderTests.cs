@@ -122,7 +122,8 @@ public class ChatCompletionsProviderTests
         using var second = JsonDocument.Parse(handler.Bodies[1]);
         var msgs = second.RootElement.GetProperty("messages");
         Assert.Equal("system", msgs[0].GetProperty("role").GetString());
-        Assert.Equal("image_url", msgs[1].GetProperty("content")[1].GetProperty("type").GetString());
+        Assert.Equal(1, msgs[1].GetProperty("content").GetArrayLength()); // older screenshots are dropped: only the newest is sent
+        Assert.Equal("image_url", msgs[5].GetProperty("content")[1].GetProperty("type").GetString());
         Assert.Equal("call_a", msgs[2].GetProperty("tool_calls")[0].GetProperty("id").GetString());
         Assert.Equal("tool", msgs[3].GetProperty("role").GetString());
         Assert.Equal("call_b", msgs[4].GetProperty("tool_call_id").GetString());

@@ -79,6 +79,46 @@ public sealed class ChatCompletionsProvider : IModelProvider
 
         public void AddUser(string text, byte[]? imageJpeg = null) => _messages.Add(UserMessage(text, imageJpeg));
 
+        /// <summary>
+        /// Sends the request. Rate limits (429) and overload (503) are waited out, for as long as the
+        /// server asks (capped), a few times: free tiers limit tokens per minute, and a long task
+        /// on a big web page reaches that within a minute. A daily quota is reported at once.
+        /// </summary>
+        private async Task<HttpResponseMessage> SendWithRetryAsync(string json, CancellationToken cancellationToken)
+        {
+            var waited = TimeSpan.Zero;
+            for (var attempt = 0; ; attempt++)
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(_owner._options.BaseUrl.ToString().TrimEnd('/') + "/chat/completions"))
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json"),
+                };
+                if (_owner._options.ApiKey is { Length: > 0 } key)
+                {
+                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+                }
+
+                var response = await _owner._http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+                if (response.IsSuccessStatusCode)
+                {
+                    return response;
+                }
+
+                var error = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                var status = (int)response.StatusCode;
+                var delay = RateLimit.RetryDelay(status, error, response.Headers.RetryAfter?.Delta, attempt);
+                response.Dispose();
+                if (delay is not { } d || waited + d > RateLimit.MaxTotalWait)
+                {
+                    throw new HttpRequestException(RateLimit.Describe(status, _owner.Name, error));
+                }
+
+                waited += d;
+                RateLimit.Waiting?.Invoke(d);
+                await Task.Delay(d, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
         public void AddToolResults(IReadOnlyList<ToolResult> results, string? followUpText = null)
         {
             // Tool messages carry text only in this format; screenshots ride along in one user message after them.
@@ -102,6 +142,7 @@ public sealed class ChatCompletionsProvider : IModelProvider
 
         public async IAsyncEnumerable<ModelEvent> StreamTurnAsync([EnumeratorCancellation] CancellationToken cancellationToken)
         {
+            ScreenHistory.Elide(_messages);
             var body = new JsonObject
             {
                 ["model"] = _owner._options.Model,
@@ -115,21 +156,8 @@ public sealed class ChatCompletionsProvider : IModelProvider
                 body["tools"] = _tools.DeepClone();
             }
 
-            using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(_owner._options.BaseUrl.ToString().TrimEnd('/') + "/chat/completions"))
-            {
-                Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"),
-            };
-            if (_owner._options.ApiKey is { Length: > 0 } key)
-            {
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
-            }
-
-            using var response = await _owner._http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
-            {
-                var error = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                throw new HttpRequestException($"{(int)response.StatusCode} from {_owner.Name}: {error[..Math.Min(error.Length, 500)]}");
-            }
+            var json = body.ToJsonString();
+            using var response = await SendWithRetryAsync(json, cancellationToken).ConfigureAwait(false);
 
             var acc = new ChatStreamAccumulator();
             using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);

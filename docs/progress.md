@@ -2,6 +2,48 @@
 
 Handoff notes so work can stop and resume cleanly. Newest first.
 
+## 2026-12-19 · in progress (after v0.3.0): reading pages, counting, private windows, bookmarks, smaller conversations
+
+Test goals from the user, run with gemini-3.5-flash-lite through `Skywin.Tasks --goal <file>`:
+1. "open brave yt, open latest mkbhd video, and tell me how many times he said the word "tech" in it"
+2. "open brave private windows go to any of my bookmarks on random and scroll a bit on that page"
+
+What the first run of goal 1 showed:
+- The model sent `launch {profile:""}`, which was an error.
+- It typed into the address bar, then clicked "Search" and "Cancel".
+- It clicked a video without checking it was the newest.
+- It had no way to count words.
+- After 16 turns in 23 s it hit Gemini's free-tier limit of 250k input tokens per minute (HTTP 429), because every turn resent every earlier screen.
+
+Built (tool schema change: new `count_text`, `read_text`, `list_bookmarks`; `launch` gains `url` and `private`):
+- `ScreenHistory.Elide` (ChatCompletions provider): keeps the newest full screen and anything after it (at least the last two); older screens shrink to their header line. Only the newest screenshot is kept.
+- `RateLimit`: on 429/503, waits as long as the server asks (`retryDelay` or `Retry-After`), at most 65 s per wait and 3 min per request. A per-day quota fails at once with a clear message.
+- `PageText` (Perception/Search):
+  - Reads a window's whole text, off-screen parts included, each piece once (a child repeating its parent's label is skipped).
+  - `within` narrows it to a section by its title. The section is the largest container the title still heads (never one almost as wide as the window). When the browser flattened the page, as Brave does with YouTube (transcript, comments and recommendations are siblings), the section is the title's header row plus the following blocks that keep the same column position and width.
+  - `Count` counts whole words, case-insensitive ("tech-obsessed" counts as "tech"). Longer words ("technology") are listed separately, not counted.
+  - Checked on a real YouTube transcript in a window on another virtual desktop, read without input: 20 for "tech", equal to an independent regex count of the raw transcript lines. The page as a whole contains 25 (comments, AI summary).
+- `launch`:
+  - `url` opens the page in a new window of the browser (`--new-window`; otherwise a running browser hands the URL to its last window, which may be on another virtual desktop). It then waits for a real page title.
+  - `private` maps to `--incognito` / `--inprivate` / `-private-window`. Saying "private" or "incognito" in the goal sets `PreferPrivate`, so later `open` calls stay private.
+  - An empty profile is ignored. Bare domains ("youtube.com") count as web addresses.
+- `list_bookmarks`: reads the Chromium Bookmarks file of the profile in use (last launched, else Local State `last_used`). More than 30 come back as a random sample of 30. The call is logged. Called only when the user asks about bookmarks; the names go to the configured model.
+- `click_text`: a matched element that is itself clickable is pressed directly (the first run "clicked Search" on the overlapping clear button "Cancel"). Under a label, a clickable carrying the same words wins over the smallest one. `find_text` reports the same target.
+- Prompts (step and live): launch with url instead of typing; youtube.com/@channel/videos lists a channel's newest videos first; count_text/read_text for transcripts and long text (never count by reading); list_bookmarks; private.
+- Bench:
+  - `Skywin.Bench --dump <out> [title|hwnd:N]` writes the whole tree, off-screen parts included.
+  - `--invoke <hwnd> <name|aid=..>...` presses buttons by UIA pattern only.
+  - `--count <hwnd> <word> [within]`.
+  - `Skywin.Tasks --goal <file> [--answer ..] [--minutes n]` runs a goal on the real desktop and prints every step.
+- 171 non-interactive tests pass.
+
+Desktop note: the user works on virtual desktop 1 and asked for testing on desktop 2. Windows shows one desktop at a time and injected input goes to the shown one, so live runs need the user away from the PC. Reading a hidden desktop's windows (UIA) works and sends no input.
+
+Next:
+1. With the user's OK, switch to desktop 2 and run both goals with Gemini until they finish correctly, then switch back.
+2. Close the test Brave windows left from the first run: one on desktop 1 ("New Tab"), one on desktop 2 (a YouTube video).
+3. Publish v0.4.0 and update the MCP registration.
+
 ## 2026-12-19 · v0.3.0: "eyes" (click_text / find_text), browser and profile routing, COM crash fixed
 
 User report: an "Unexpected HRESULT" crash; asked for Chrome but got Edge; asking for a profile by name should find it on screen and click it, the way eyes would. (They were still running the 0.2.0 build.)

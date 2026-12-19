@@ -143,7 +143,15 @@ public sealed class LaunchRoutingTests : IDisposable
     public async Task Web_addresses_open_in_the_browser_the_user_named()
     {
         var result = await Executor(Browsers.Known.Single(b => b.Key == "chrome")).ExecuteAsync(Call(ToolCatalog.Open, """{"target":"https://mail.google.com"}"""), default);
-        Assert.Contains("would open chrome https://mail.google.com", result.Text, StringComparison.Ordinal);
+        Assert.Contains("would open chrome --new-window https://mail.google.com", result.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_private_window_and_a_url_go_on_the_command_line()
+    {
+        var result = await Executor(Browsers.Known.Single(b => b.Key == "brave")).ExecuteAsync(Call(ToolCatalog.Launch, """{"app":"brave","url":"youtube.com","private":true,"profile":""}"""), default);
+        Assert.False(result.IsError, result.Text);
+        Assert.Contains("brave --incognito https://youtube.com", result.Text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -156,4 +164,162 @@ public sealed class LaunchRoutingTests : IDisposable
     }
 
     public void Dispose() => _observer.Dispose();
+}
+
+public class PageTextTests
+{
+    private static int _id;
+
+    private static UiNode N(string role, string name, int x, int y, int w, int h, params UiNode[] kids) =>
+        new(++_id, role, name, null, null, new PixelRect(x, y, w, h), UiState.None, kids);
+
+    // Shaped like a video page as a browser flattens it: description, comments, then the
+    // transcript panel's title, header and segment blocks, then recommendations, all siblings.
+    private static UiNode FlatVideoPage() => N("document", "Video", 0, 0, 3000, 2000,
+        N("group", "", 0, 0, 3000, 20000,
+            N("group", "", 30, 500, 2200, 400,
+                N("text", "Transcript", 50, 600, 170, 50),
+                N("text", "Follow along using the transcript.", 50, 660, 400, 30),
+                N("button", "Show transcript", 50, 700, 260, 80)),
+            N("text", "Great tech video, tech tech", 130, 3000, 2000, 40),
+            N("text", "Transcript", 2300, 450, 720, 57),
+            N("button", "Close", 3040, 440, 80, 80),
+            N("group", "", 2300, 556, 790, 86, N("edit", "Search transcript", 2320, 570, 740, 46)),
+            N("group", "", 2290, -4700, 800, 4500,
+                N("button", "Chapter 1: Intro", 2290, -4700, 800, 90, N("text", "Chapter 1: Intro", 2300, -4690, 770, 58)),
+                N("button", "2 seconds I love tech, tech-obsessed since a kid", 2290, -4600, 800, 140),
+                N("button", "9 seconds Technology changes; TECH stays", 2290, -4450, 800, 140)),
+            N("group", "", 2290, -199, 800, 2000,
+                N("button", "1 minute The tech's future", 2290, -150, 800, 140)),
+            N("tablist", "", 2270, 1380, 1510, 80),
+            N("group", "", 2270, 1470, 860, 300, N("link", "Best tech of the year", 2270, 1470, 860, 300))));
+
+    [Fact]
+    public void A_flattened_panel_is_read_by_its_column_and_counted_exactly()
+    {
+        var section = PageText.Read(FlatVideoPage(), "Transcript")!;
+        Assert.DoesNotContain(section.Lines, l => l.Contains("Great tech video", StringComparison.Ordinal)); // a comment
+        Assert.DoesNotContain(section.Lines, l => l.Contains("Best tech of the year", StringComparison.Ordinal)); // a recommendation
+        Assert.Single(section.Lines, l => l == "Chapter 1: Intro"); // the label and its text node once
+
+        var count = PageText.Count(section.Lines, "tech");
+        Assert.Equal(4, count.Exact); // tech, tech-obsessed, TECH, tech's
+        Assert.Equal(1, count.Longer["technology"]);
+        Assert.Contains("4 times", PageText.Describe(count, section), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_section_in_its_own_container_is_read_whole_and_a_missing_one_is_null()
+    {
+        var page = N("document", "Article", 0, 0, 1000, 1000,
+            N("group", "", 0, 0, 700, 300, N("heading", "Comments", 0, 0, 300, 40), N("text", "first tech", 0, 50, 900, 30), N("text", "second", 0, 90, 900, 30)),
+            N("text", "tech outside", 0, 400, 900, 30));
+        var section = PageText.Read(page, "Comments")!;
+        Assert.Equal(["Comments", "first tech", "second"], section.Lines);
+        Assert.Equal(2, PageText.Count(PageText.Read(page)!.Lines, "tech").Exact);
+        Assert.Null(PageText.Read(page, "Transcript"));
+    }
+}
+
+public class ConversationSizeTests
+{
+    [Fact]
+    public void Only_the_newest_full_screen_and_later_ones_are_kept_and_one_screenshot()
+    {
+        var messages = new System.Text.Json.Nodes.JsonArray
+        {
+            new System.Text.Json.Nodes.JsonObject { ["role"] = "system", ["content"] = "rules" },
+            new System.Text.Json.Nodes.JsonObject { ["role"] = "user", ["content"] = "Task\n<screen app=\"brave\" window=\"A\" view=\"full\">\n#1 big tree\n</screen>" },
+            new System.Text.Json.Nodes.JsonObject { ["role"] = "tool", ["content"] = "<screen app=\"brave\" window=\"B\" view=\"full\">\n#2 another big tree\n</screen>" },
+            new System.Text.Json.Nodes.JsonObject
+            {
+                ["role"] = "user",
+                ["content"] = new System.Text.Json.Nodes.JsonArray
+                {
+                    new System.Text.Json.Nodes.JsonObject { ["type"] = "text", ["text"] = "<screen app=\"brave\" window=\"C\" view=\"full\">\n#3 newest\n</screen>" },
+                    new System.Text.Json.Nodes.JsonObject { ["type"] = "image_url", ["image_url"] = "old" },
+                },
+            },
+            new System.Text.Json.Nodes.JsonObject
+            {
+                ["role"] = "user",
+                ["content"] = new System.Text.Json.Nodes.JsonArray
+                {
+                    new System.Text.Json.Nodes.JsonObject { ["type"] = "text", ["text"] = "<screen app=\"brave\" window=\"C\" view=\"changes\">\n+ #4\n</screen>" },
+                    new System.Text.Json.Nodes.JsonObject { ["type"] = "image_url", ["image_url"] = "new" },
+                },
+            },
+        };
+
+        Skywin.Providers.ScreenHistory.Elide(messages);
+        var json = System.Text.RegularExpressions.Regex.Unescape(messages.ToJsonString());
+        Assert.DoesNotContain("big tree", json, StringComparison.Ordinal);
+        Assert.Contains("Task", json, StringComparison.Ordinal);
+        Assert.Contains("window=\"A\" view=\"omitted\"", messages[1]!["content"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Contains("#3 newest", json, StringComparison.Ordinal);
+        Assert.Contains("+ #4", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"old\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"new\"", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rate_limits_are_waited_out_as_asked_but_a_daily_quota_is_not()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(38), Skywin.Providers.RateLimit.RetryDelay(429, "{\"retryDelay\": \"37s\", \"quotaMetric\": \"input_token_count\"}", null, 0));
+        Assert.Equal(TimeSpan.FromSeconds(11), Skywin.Providers.RateLimit.RetryDelay(503, "overloaded", TimeSpan.FromSeconds(10), 0));
+        Assert.Null(Skywin.Providers.RateLimit.RetryDelay(429, "quota GenerateRequestsPerDayPerProjectPerModel", null, 0));
+        Assert.Null(Skywin.Providers.RateLimit.RetryDelay(400, "bad request", null, 0));
+        Assert.Contains("daily quota", Skywin.Providers.RateLimit.Describe(429, "gemini", "PerDay"), StringComparison.Ordinal);
+    }
+}
+
+public class BrowserRequestTests
+{
+    [Theory]
+    [InlineData("open brave private windows go to any of my bookmarks", true)]
+    [InlineData("open an incognito tab", true)]
+    [InlineData("open youtube in brave", false)]
+    public void Notices_a_private_window_request(string text, bool expected) => Assert.Equal(expected, Browsers.MentionsPrivate(text));
+
+    [Theory]
+    [InlineData("youtube.com", true)]
+    [InlineData("youtube.com/@channel/videos", true)]
+    [InlineData("https://example.org/a b", true)]
+    [InlineData("notepad", false)]
+    [InlineData("report.docx", false)]
+    [InlineData("C:\\Users\\me\\file.txt", false)]
+    [InlineData("ms-settings:", false)]
+    public void Knows_a_web_address(string target, bool expected) => Assert.Equal(expected, ActionExecutor.IsWebAddress(target));
+
+    [Fact]
+    public void Reads_bookmarks_with_their_folders_and_skips_non_web_ones()
+    {
+        var marks = Browsers.ParseBookmarks(JsonDocument.Parse("""
+            {"roots":{
+              "bookmark_bar":{"name":"Bookmarks bar","type":"folder","children":[
+                {"type":"url","name":"News","url":"https://news.example.com/"},
+                {"type":"folder","name":"Dev","children":[{"type":"url","name":"Docs","url":"https://docs.example.com/"}]},
+                {"type":"url","name":"Settings","url":"chrome://settings/"}]},
+              "other":{"name":"Other bookmarks","type":"folder","children":[]}}}
+            """).RootElement);
+        Assert.Equal(2, marks.Count);
+        Assert.Contains(marks, m => m.Folder == "Bookmarks bar/Dev" && m.Url == "https://docs.example.com/");
+    }
+}
+
+public class ClickTargetTests
+{
+    [Fact]
+    public void A_matched_button_is_pressed_itself_not_a_smaller_button_over_its_centre()
+    {
+        var clear = new UiNode(3, "button", "Cancel", null, null, new PixelRect(950, 100, 60, 60), UiState.None, []);
+        var search = new UiNode(2, "button", "Search", null, null, new PixelRect(600, 90, 800, 80), UiState.None, [clear]);
+        var root = new UiNode(1, "window", "Brave", null, null, new PixelRect(0, 0, 2000, 1500), UiState.None, [search]);
+
+        var uia = new TextMatch("Search", "button", search.Bounds, 1, "brave", 100, 100, FromOcr: false);
+        Assert.Equal(2, ToolDispatcher.Target(root, uia)!.Id);
+
+        var label = new TextMatch("Search", "text", new PixelRect(960, 110, 40, 40), 1, "brave", 100, 100, FromOcr: true);
+        Assert.Equal(2, ToolDispatcher.Target(root, label)!.Id); // the clickable carrying the words beats the smaller one
+    }
 }

@@ -31,6 +31,15 @@ public static class ToolCatalog
     // Perception and control tools (no side effects on the user's apps).
     public const string Look = "look";
     public const string FindText = "find_text";
+
+    /// <summary>Count a word in the window's whole text (or one section of it).</summary>
+    public const string CountText = "count_text";
+
+    /// <summary>Read the window's whole text (or one section), off-screen parts included.</summary>
+    public const string ReadText = "read_text";
+
+    /// <summary>The user's bookmarks in the browser being used.</summary>
+    public const string ListBookmarks = "list_bookmarks";
     public const string ListWindows = "list_windows";
     public const string Wait = "wait";
     public const string Annotate = "annotate";
@@ -50,7 +59,7 @@ public static class ToolCatalog
     /// <summary>Tools allowed in teaching mode (point and explain, never act).</summary>
     public static readonly IReadOnlySet<string> TeachingSafe = new HashSet<string>(StringComparer.Ordinal)
     {
-        Look, FindText, ListWindows, Wait, Annotate, ClearAnnotations, Say, AskUser, Done, Remember,
+        Look, FindText, CountText, ReadText, ListBookmarks, ListWindows, Wait, Annotate, ClearAnnotations, Say, AskUser, Done, Remember,
     };
 
     /// <summary>All tool definitions, in a fixed order (keeps the prompt cache stable).</summary>
@@ -81,11 +90,17 @@ public static class ToolCatalog
         T(Collapse, "Collapse a combo box, tree item or menu.", P(("id", Int("Element id"))), ["id"]),
         T(FocusWindow, "Bring a window to the front. Matches title or app name (case-insensitive substring).", P(("query", Str("Part of the title or app name"))), ["query"]),
         T(CloseWindow, "Close the current window (the app may ask to save).", P(("query", Str("Optional: which window; default the current one"))), []),
-        T(Launch, "Start an app by name, e.g. \"notepad\", \"calc\", \"chrome\", \"ms-settings:\". Use exactly the app the user named. For a browser, profile opens it straight in that profile (no profile picker).",
-            P(("app", Str("App name or shell URI")), ("profile", Str("Browsers only: the profile the user named: its name, the account's name or email"))), ["app"]),
+        T(Launch, "Start an app by name, e.g. \"notepad\", \"calc\", \"chrome\", \"ms-settings:\". Use exactly the app the user named. For a browser: url opens that page in a new window of it (fastest way to a site: \"youtube.com\", \"youtube.com/@channel/videos\" for a channel's newest videos), profile opens it in that profile (no profile picker), private opens a private/incognito window.",
+            P(("app", Str("App name or shell URI")), ("url", Str("Browsers only: a web address to open")), ("profile", Str("Browsers only, and only if the user named one: its name, the account's name or email")), ("private", Bool("Browsers only: a private / incognito window"))), ["app"]),
         T(Open, "Open a file, folder or web URL with its default app.", P(("target", Str("Path or URL"))), ["target"]),
         T(FindText, "Find where some text is visible on screen (every window, and the pixels) without clicking. Returns the matches with their app, role, position and #id when in the current window.",
             P(("text", Str("Text to look for"))), ["text"]),
+        T(CountText, "Count exactly how often a word occurs in the current window's whole text, including parts scrolled off screen; never count by reading yourself. within narrows it to one section by its title, e.g. a video's transcript: on YouTube expand the description (\"...more\"), click \"Show transcript\", then count_text with within \"Transcript\".",
+            P(("text", Str("The word to count")), ("within", Str("Optional: title of the section to count in, e.g. \"Transcript\", \"Comments\""))), ["text"]),
+        T(ReadText, "Read the current window's whole text, including parts scrolled off screen (an article, a transcript, a long list). within narrows it to one section by its title.",
+            P(("within", Str("Optional: title of the section, e.g. \"Transcript\"")), ("max_chars", Num("Optional: most characters to return (default 6000)"))), []),
+        T(ListBookmarks, "List the user's bookmarks (folder, name, address) in the browser being used, or in browser. Only when the user asks about their bookmarks. More than 30 come back as a random sample.",
+            P(("browser", Str("Optional: chrome, msedge, brave or vivaldi"))), []),
         T(Look, "Get a screenshot of the current window with element ids drawn on it. Use when the text view is not enough.", P(), []),
         T(ListWindows, "List open windows (app and title).", P(), []),
         T(Wait, "Wait for the screen to change, or with until_text until some element's text or value contains it (page loaded, dialog shown, download finished). Returns what changed. Never sleeps blindly.", P(("seconds", Num("Seconds to wait at most (max 30; default 2, or 10 with until_text)")), ("until_text", Str("Optional: stop as soon as an element on screen contains this text (case-insensitive)"))), []),

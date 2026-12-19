@@ -24,6 +24,93 @@ public static partial class Browsers
     private static readonly string Local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
 
     /// <summary>Browsers Skywin recognises.</summary>
+    /// <summary>The command-line switch that opens a private window.</summary>
+    public static string PrivateFlag(Browser browser)
+    {
+        ArgumentNullException.ThrowIfNull(browser);
+        return browser.Key switch
+        {
+            "msedge" => "--inprivate",
+            "firefox" => "-private-window",
+            "opera" => "--private",
+            _ => "--incognito",
+        };
+    }
+
+    /// <summary>
+    /// The user's bookmarks in a Chromium browser profile (folder path, name, url), read from
+    /// the profile's Bookmarks file. Read only when the user asks for something about them.
+    /// </summary>
+    public static IReadOnlyList<(string Folder, string Name, string Url)> Bookmarks(Browser browser, string? profileDir)
+    {
+        ArgumentNullException.ThrowIfNull(browser);
+        if (browser.UserData is null)
+        {
+            return [];
+        }
+
+        var dir = profileDir ?? LastUsedProfile(browser) ?? "Default";
+        var file = Path.Combine(browser.UserData, dir, "Bookmarks");
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(file));
+            return ParseBookmarks(doc.RootElement);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>Flattens a Chromium Bookmarks document.</summary>
+    public static IReadOnlyList<(string Folder, string Name, string Url)> ParseBookmarks(JsonElement root)
+    {
+        var list = new List<(string, string, string)>();
+        if (root.TryGetProperty("roots", out var roots) && roots.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var r in roots.EnumerateObject())
+            {
+                if (r.Value.ValueKind == JsonValueKind.Object)
+                {
+                    Walk(r.Value, r.Value.TryGetProperty("name", out var n) ? n.GetString() ?? r.Name : r.Name, isRoot: true);
+                }
+            }
+        }
+
+        return list;
+
+        void Walk(JsonElement node, string folder, bool isRoot = false)
+        {
+            var type = node.TryGetProperty("type", out var t) ? t.GetString() : null;
+            var name = node.TryGetProperty("name", out var nm) ? nm.GetString() ?? string.Empty : string.Empty;
+            if (type == "url" && node.TryGetProperty("url", out var u) && u.GetString() is { } url
+                && (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)))
+            {
+                list.Add((folder, name, url));
+            }
+            else if (node.TryGetProperty("children", out var kids) && kids.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var k in kids.EnumerateArray())
+                {
+                    Walk(k, type == "folder" && name.Length > 0 && !isRoot ? folder + "/" + name : folder);
+                }
+            }
+        }
+    }
+
+    private static string? LastUsedProfile(Browser browser)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(browser.UserData!, "Local State")));
+            return doc.RootElement.TryGetProperty("profile", out var p) && p.TryGetProperty("last_used", out var l) ? l.GetString() : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
     public static IReadOnlyList<Browser> Known { get; } =
     [
         new("chrome", "Google Chrome", Path.Combine(Local, "Google", "Chrome", "User Data")),
@@ -44,6 +131,15 @@ public static partial class Browsers
         return Known.FirstOrDefault(b => name == b.Key || whole == TextMatcher.Normalize(b.Name) || (b.Key == "msedge" && whole is "edge" or "microsoft edge")
             || (b.Key == "chrome" && whole is "google chrome") || (b.Key == "brave" && whole is "brave browser"));
     }
+
+    /// <summary>
+    /// True when the user asked for a private / incognito window.
+    /// </summary>
+    public static bool MentionsPrivate(string? text) =>
+        text is not null && PrivateWords().IsMatch(text);
+
+    [GeneratedRegex(@"\b(private|incognito|inprivate)\b(\s+(window|tab|mode|browsing))?", RegexOptions.IgnoreCase)]
+    private static partial Regex PrivateWords();
 
     /// <summary>
     /// The browser the user asked for in their own words (the last one mentioned wins: "not

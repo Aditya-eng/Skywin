@@ -43,6 +43,9 @@ public sealed class ToolDispatcher
     private readonly DispatchOptions _options;
     private readonly ScreenSearch _search;
 
+    // Reads whole pages, off-screen parts included, for count_text / read_text.
+    private readonly UiaTreeReader _pageReader = new(new ElementRegistry(), new ReaderOptions { SkipOffscreen = false, Timeout = TimeSpan.FromSeconds(30) });
+
     /// <summary>Creates a dispatcher.</summary>
     public ToolDispatcher(ScreenObserver observer, ActionExecutor executor, IActionLog log, IAgentHost host, AppMemory memory, DispatchOptions? options = null)
     {
@@ -102,6 +105,12 @@ public sealed class ToolDispatcher
 
                 case ToolCatalog.FindText:
                     return (await FindTextAsync(call, args, ct).ConfigureAwait(false), null);
+
+                case ToolCatalog.CountText or ToolCatalog.ReadText:
+                    return (await PageTextAsync(call, args, ct).ConfigureAwait(false), null);
+
+                case ToolCatalog.ListBookmarks:
+                    return (ListBookmarks(call, args), null);
 
                 case ToolCatalog.ListWindows:
                     var windows = WindowList.Visible();
@@ -289,7 +298,7 @@ public sealed class ToolDispatcher
         }
 
         var view = await Task.Run(() => _observer.Observe(forceFull: true), ct).ConfigureAwait(false);
-        UiNode? Hit(TextMatch m) => view is not null && view.Window.Handle == m.Window ? ClickableAt(view.Snapshot.Root, m.Bounds) : null;
+        UiNode? Hit(TextMatch m) => view is not null && view.Window.Handle == m.Window ? Target(view.Snapshot.Root, m) : null;
 
         if (near is null)
         {
@@ -357,7 +366,7 @@ public sealed class ToolDispatcher
         var sb = new StringBuilder();
         foreach (var m in found)
         {
-            var node = last is not null && last.Window.Handle == m.Window ? ClickableAt(last.Snapshot.Root, m.Bounds) : null;
+            var node = last is not null && last.Window.Handle == m.Window ? Target(last.Snapshot.Root, m) : null;
             sb.Append(CultureInfo.InvariantCulture, $"- \"{m.Text}\" ({m.Role}{(m.FromOcr ? ", seen in the pixels" : string.Empty)}) in {m.App} at {m.Bounds.Center.X},{m.Bounds.Center.Y}")
               .Append(node is null ? string.Empty : $"; a click there hits {node.Role} \"{Short(node.Name)}\" #{node.Id}")
               .Append('\n');
@@ -366,14 +375,87 @@ public sealed class ToolDispatcher
         return new ToolResult(call.Id, sb.ToString().TrimEnd());
     }
 
-    /// <summary>The smallest clickable element under the centre of a match: what a click there would press.</summary>
-    internal static UiNode? ClickableAt(UiNode root, PixelRect match)
+    private async Task<ToolResult> PageTextAsync(ToolCall call, ToolArgs args, CancellationToken ct)
+    {
+        var target = _observer.TargetSelector();
+        if (target is null)
+        {
+            return Error(call, "no window is open");
+        }
+
+        var within = args.OptionalString("within");
+        var snap = await Task.Run(() => _pageReader.ReadWindow(target.Handle), ct).ConfigureAwait(false);
+        var section = PageText.Read(snap.Root, within);
+        if (section is null || section.Lines.Count == 0)
+        {
+            return Error(call, $"nothing titled \"{within}\" in {target.ProcessName} \"{Short(target.Title)}\". Open that section first (e.g. click \"Show transcript\"), or leave out within to use the whole window.");
+        }
+
+        if (call.Name == ToolCatalog.CountText)
+        {
+            var count = PageText.Count(section.Lines, args.Text("text"));
+            return new ToolResult(call.Id, PageText.Describe(count, section));
+        }
+
+        var max = Math.Clamp(args.OptionalInt("max_chars") ?? 6000, 200, 20000);
+        var text = section.Text;
+        return new ToolResult(call.Id, $"<page_text from=\"{PageText.Where(section)}\" app=\"{target.ProcessName}\">\n{(text.Length <= max ? text : text[..max] + $"\n… ({text.Length - max} more characters; use within to narrow, or count_text to count)")}\n</page_text>");
+    }
+
+    private ToolResult ListBookmarks(ToolCall call, ToolArgs args)
+    {
+        var (browser, profile) = _executor.CurrentBrowser;
+        if (args.OptionalString("browser") is { Length: > 0 } named)
+        {
+            browser = Browsers.Identify(named) ?? browser;
+            profile = null;
+        }
+
+        var all = Browsers.Bookmarks(browser, profile);
+        if (all.Count == 0)
+        {
+            return Error(call, $"no bookmarks found for {browser.Name}{(browser.UserData is null ? " (only Chromium browsers are supported)" : string.Empty)}");
+        }
+
+        var shown = all.Count <= 30 ? all : all.OrderBy(_ => Random.Shared.Next()).Take(30).ToList();
+        _log.Append(ActionKind.Tool, "list_bookmarks", $"{browser.Key}: {all.Count} bookmarks, {shown.Count} shown", _executor.SessionId);
+        var sb = new StringBuilder($"{all.Count} bookmarks in {browser.Name}{(all.Count > 30 ? ", 30 picked at random" : string.Empty)}:\n");
+        foreach (var (folder, name, url) in shown)
+        {
+            sb.Append(CultureInfo.InvariantCulture, $"- [{folder}] \"{Short(name)}\" {url}\n");
+        }
+
+        return new ToolResult(call.Id, "<bookmarks>\n" + sb.ToString().TrimEnd() + "\n</bookmarks>");
+    }
+
+    /// <summary>
+    /// What clicking a match should press: the matched element itself when it is clickable (a
+    /// button named "Search", not the small clear button that overlaps its centre); otherwise
+    /// the clickable element around the label that carries the same words, else the smallest one.
+    /// </summary>
+    internal static UiNode? Target(UiNode root, TextMatch match)
+    {
+        if (!match.FromOcr && ClickableRoles.Contains(match.Role))
+        {
+            var same = root.DescendantsAndSelf().FirstOrDefault(n => n.Role == match.Role && n.Bounds == match.Bounds && !n.State.HasFlag(UiState.Disabled));
+            if (same is not null)
+            {
+                return same;
+            }
+        }
+
+        return ClickableAt(root, match.Bounds, match.Text);
+    }
+
+    /// <summary>The clickable element under the centre of a match: one named like the text if any, else the smallest.</summary>
+    internal static UiNode? ClickableAt(UiNode root, PixelRect match, string? text = null)
     {
         var (x, y) = match.Center;
-        return root.DescendantsAndSelf()
+        var under = root.DescendantsAndSelf()
             .Where(n => ClickableRoles.Contains(n.Role) && !n.Bounds.IsEmpty && ScreenSearch.Inside(n.Bounds, x, y) && !n.State.HasFlag(UiState.Disabled))
             .OrderBy(n => (long)n.Bounds.Width * n.Bounds.Height)
-            .FirstOrDefault();
+            .ToList();
+        return (text is null ? null : under.FirstOrDefault(n => TextMatcher.Score(text, n.Name) >= 60)) ?? under.FirstOrDefault();
     }
 
     private static double Distance(PixelRect a, PixelRect b) =>

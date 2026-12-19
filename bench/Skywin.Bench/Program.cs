@@ -19,6 +19,70 @@ if (args is ["--open", .. var targets])
     return;
 }
 
+// --dump <out.txt> [window title part]: the whole accessibility tree of a window, off-screen
+// parts included, one element per line (role, name, automation id, flags), for studying pages.
+if (args is ["--dump", var outFile, .. var dumpRest])
+{
+    var match = dumpRest.Length > 0 ? dumpRest[0] : null;
+    // "hwnd:123" reads a given window, even one on another virtual desktop (reading sends no input).
+    var w = match is not null && match.StartsWith("hwnd:", StringComparison.Ordinal)
+        ? new Skywin.Perception.Windows.WindowInfo(nint.Parse(match[5..], System.Globalization.CultureInfo.InvariantCulture), Skywin.Perception.Windows.WindowList.Title(nint.Parse(match[5..], System.Globalization.CultureInfo.InvariantCulture)), "?", 0, default)
+        : Skywin.Perception.Windows.WindowList.Visible().FirstOrDefault(x => match is null || x.Title.Contains(match, StringComparison.OrdinalIgnoreCase));
+    if (w is null)
+    {
+        Console.WriteLine("no such window");
+        return;
+    }
+
+    var reader = new UiaTreeReader(new ElementRegistry(), new ReaderOptions { SkipOffscreen = false, Timeout = TimeSpan.FromSeconds(60) });
+    var snap = reader.ReadWindow(w.Handle);
+    using var output = new StreamWriter(outFile);
+    var count = 0;
+    void Write(UiNode n, int depth)
+    {
+        count++;
+        output.WriteLine($"{new string(' ', depth)}{n.Role} \"{n.Name.ReplaceLineEndings(" ")}\"{(n.Value is { Length: > 0 } v ? $" value=\"{v.ReplaceLineEndings(" ")}\"" : string.Empty)}{(n.AutomationId is { Length: > 0 } a ? " aid=" + a : string.Empty)}{(n.State.HasFlag(UiState.Offscreen) ? " OFF" : string.Empty)} @{n.Bounds.X},{n.Bounds.Y},{n.Bounds.Width}x{n.Bounds.Height}");
+        foreach (var c in n.Children)
+        {
+            Write(c, depth + 1);
+        }
+    }
+
+    Write(snap.Root, 0);
+    Console.WriteLine($"{w.ProcessName} \"{w.Title}\": {count} elements in {snap.Elapsed.TotalMilliseconds:F0} ms -> {outFile}");
+    return;
+}
+
+// --invoke <hwnd> <name or aid=...> ...: presses buttons by accessibility pattern only (no mouse or
+// keyboard input), e.g. in a window on another virtual desktop while the user works on theirs.
+if (args is ["--invoke", var hwndText, .. var names])
+{
+    var hwnd = nint.Parse(hwndText, System.Globalization.CultureInfo.InvariantCulture);
+    var reader = new UiaTreeReader(new ElementRegistry(), new ReaderOptions { SkipOffscreen = false, Timeout = TimeSpan.FromSeconds(60) });
+    var actions = new UiaElementActions(reader);
+    foreach (var name in names)
+    {
+        var snap = reader.ReadWindow(hwnd);
+        var node = snap.Root.DescendantsAndSelf().FirstOrDefault(n => name.StartsWith("aid=", StringComparison.Ordinal)
+            ? n.AutomationId == name[4..]
+            : string.Equals(n.Name.Trim(), name, StringComparison.OrdinalIgnoreCase));
+        Console.WriteLine(node is null ? $"{name}: not found" : $"{name}: #{node.Id} {node.Role} -> {actions.Invoke(node.Id) ?? "invoked"}");
+        await Task.Delay(2000);
+    }
+
+    return;
+}
+
+// --count <hwnd> <word> [within]: count_text's logic on any window (read only).
+if (args is ["--count", var countHwnd, var word, .. var withinRest])
+{
+    var reader = new UiaTreeReader(new ElementRegistry(), new ReaderOptions { SkipOffscreen = false, Timeout = TimeSpan.FromSeconds(30) });
+    var snap = reader.ReadWindow(nint.Parse(countHwnd, System.Globalization.CultureInfo.InvariantCulture));
+    var section = Skywin.Perception.Search.PageText.Read(snap.Root, withinRest.Length > 0 ? withinRest[0] : null);
+    Console.WriteLine(section is null ? "no such section" : Skywin.Perception.Search.PageText.Describe(Skywin.Perception.Search.PageText.Count(section.Lines, word), section));
+    return;
+}
+
 if (args is ["--find", var query, .. var rest])
 {
     var search = new Skywin.Perception.Search.ScreenSearch();

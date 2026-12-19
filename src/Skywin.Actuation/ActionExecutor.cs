@@ -78,7 +78,14 @@ public sealed class ActionExecutor
     public Browser? PreferredBrowser { get; set; }
 
     // The browser (and profile folder) last started this session: web addresses open there.
-    private (Browser Browser, string? ProfileDir)? _lastBrowser;
+    private (Browser Browser, string? ProfileDir, bool Private)? _lastBrowser;
+
+    /// <summary>True when the user asked for a private / incognito window: browsers then open in one.</summary>
+    public bool PreferPrivate { get; set; }
+
+    /// <summary>The browser and profile this session works in: the last one started, else the one the user named, else the default.</summary>
+    public (Browser Browser, string? ProfileDir) CurrentBrowser =>
+        _lastBrowser is { } l ? (l.Browser, l.ProfileDir) : (PreferredBrowser ?? Browsers.Default() ?? Browsers.Known[0], null);
 
     /// <summary>True when the risk policy blocks the app outright (never searched, focused or acted on).</summary>
     public bool IsAppBlocked(string app) =>
@@ -443,20 +450,31 @@ public sealed class ActionExecutor
             {
                 var isLaunch = tool == ToolCatalog.Launch;
                 var target = args.Text(isLaunch ? "app" : "target");
-                var (file, arguments, note, browser, profileDir) = ResolveLaunch(isLaunch, target, isLaunch ? args.OptionalString("profile") : null);
+                var profileArg = isLaunch ? args.OptionalString("profile") : null;
+                var urlArg = isLaunch ? args.OptionalString("url") : null;
+                var privateArg = isLaunch && args.Bool("private");
+                var (file, arguments, note, browser, profileDir, inPrivate) = ResolveLaunch(isLaunch, target,
+                    string.IsNullOrWhiteSpace(profileArg) ? null : profileArg.Trim(),
+                    string.IsNullOrWhiteSpace(urlArg) ? null : urlArg.Trim(),
+                    privateArg || PreferPrivate);
                 var shown = browser is null ? target : browser.Key + (arguments.Length > 0 ? " " + arguments : string.Empty);
                 var summary = $"{(isLaunch ? "start" : "open")} {Short(shown, 100)}";
                 return new ActionPlan(Ctx(null, browser?.Key ?? target), summary, summary + note, default, async ct =>
                 {
                     if (browser is not null && isLaunch)
                     {
-                        _lastBrowser = (browser, profileDir);
+                        _lastBrowser = (browser, profileDir, inPrivate);
                     }
 
                     var w = await WindowControl.ShellOpenAsync(file, arguments, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
                     if (w is not null)
                     {
                         await WindowControl.FocusAsync(w.Handle, ct).ConfigureAwait(false);
+                        if (browser is not null && arguments.Contains("://", StringComparison.Ordinal))
+                        {
+                            w = w with { Title = await WindowControl.WaitForPageTitleAsync(w.Handle, w.Title, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false) };
+                        }
+
                         _observer.Reset();
                         return $"opened{note}; new window \"{w.Title}\" ({w.ProcessName})";
                     }
@@ -476,7 +494,7 @@ public sealed class ActionExecutor
     /// in the same profile) instead of the default browser; profile picks a browser profile by
     /// its name, account name or email, so the profile picker never appears.
     /// </summary>
-    private (string File, string Arguments, string Note, Browser? Browser, string? ProfileDir) ResolveLaunch(bool isLaunch, string target, string? profileQuery)
+    private (string File, string Arguments, string Note, Browser? Browser, string? ProfileDir, bool Private) ResolveLaunch(bool isLaunch, string target, string? profileQuery, string? launchUrl, bool wantPrivate)
     {
         var (file, arguments) = WindowControl.SplitCommand(target);
         Browser? browser;
@@ -485,11 +503,17 @@ public sealed class ActionExecutor
         if (isLaunch)
         {
             browser = Browsers.Identify(target);
+            if (browser is null && PreferredBrowser is not null && (launchUrl is not null || IsWebAddress(target)))
+            {
+                browser = PreferredBrowser; // "launch youtube.com" after the user named a browser
+                launchUrl ??= target;
+            }
+
             if (browser is null)
             {
-                return profileQuery is null
-                    ? (file, arguments, string.Empty, null, null)
-                    : throw new ToolArgumentException("profile only works when launching a browser (chrome, msedge, brave, vivaldi)");
+                return profileQuery is null && launchUrl is null
+                    ? (file, arguments, string.Empty, null, null, false)
+                    : throw new ToolArgumentException("profile and url only work when launching a browser (chrome, msedge, brave, vivaldi, firefox)");
             }
 
             if (PreferredBrowser is { } wanted && wanted.Key != browser.Key)
@@ -502,18 +526,31 @@ public sealed class ActionExecutor
         {
             if (!IsWebAddress(target))
             {
-                return (file, arguments, string.Empty, null, null);
+                return (file, arguments, string.Empty, null, null, false);
             }
 
             browser = PreferredBrowser ?? _lastBrowser?.Browser;
-            if (browser is null)
+            wantPrivate |= _lastBrowser is { Private: true } lb && lb.Browser.Key == browser?.Key;
+            if (browser is null && !wantPrivate)
             {
-                return (target, string.Empty, string.Empty, null, null); // the user's default browser
+                return (WebUrl(target), string.Empty, string.Empty, null, null, false); // the user's default browser
             }
 
-            url = target.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? "https://" + target : target;
+            browser ??= Browsers.Default() ?? Browsers.Known[0];
+            url = WebUrl(target);
             arguments = string.Empty;
             note = $" in {browser.Name}";
+        }
+
+        if (launchUrl is not null)
+        {
+            if (!IsWebAddress(launchUrl))
+            {
+                throw new ToolArgumentException($"url must be a web address, not \"{launchUrl}\"");
+            }
+
+            url = WebUrl(launchUrl);
+            arguments = string.Empty;
         }
 
         string? dir = null;
@@ -536,9 +573,15 @@ public sealed class ActionExecutor
         }
 
         var parts = new List<string>();
-        if (dir is not null)
+        if (dir is not null && browser.UserData is not null)
         {
             parts.Add($"--profile-directory=\"{dir}\"");
+        }
+
+        if (wantPrivate)
+        {
+            parts.Add(Browsers.PrivateFlag(browser));
+            note += " in a private window";
         }
 
         if (isLaunch && Browsers.Identify(target)?.Key == browser.Key && arguments.Length > 0)
@@ -548,18 +591,31 @@ public sealed class ActionExecutor
 
         if (url is not null)
         {
+            // A running browser hands a bare URL to its last window, which may be on another
+            // virtual desktop or be one the user is using: give the task its own window here.
+            if (!wantPrivate)
+            {
+                parts.Add(browser.Key == "firefox" ? "-new-window" : "--new-window");
+            }
+
             parts.Add(url);
         }
 
-        return (Browsers.AppPath(browser.Key + ".exe") ?? browser.Key, string.Join(' ', parts), note, browser, dir);
+        return (Browsers.AppPath(browser.Key + ".exe") ?? browser.Key, string.Join(' ', parts), note, browser, dir, wantPrivate);
 
         static string ProfileNames(IEnumerable<BrowserProfile> profiles) =>
             string.Join(", ", profiles.Select(p => p.AccountName is { } a && !string.Equals(a, p.DisplayName, StringComparison.OrdinalIgnoreCase) ? $"\"{p.DisplayName}\" ({a})" : $"\"{p.DisplayName}\""));
     }
 
-    private static bool IsWebAddress(string target) =>
+    /// <summary>http(s) and www. addresses, and bare domains such as youtube.com or m.youtube.com/@mkbhd.</summary>
+    internal static bool IsWebAddress(string target) =>
         target.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || target.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
-        || target.StartsWith("www.", StringComparison.OrdinalIgnoreCase);
+        || target.StartsWith("www.", StringComparison.OrdinalIgnoreCase)
+        || (!target.Contains(' ', StringComparison.Ordinal) && !target.Contains('\\', StringComparison.Ordinal) && !target.Contains(':', StringComparison.Ordinal)
+            && System.Text.RegularExpressions.Regex.IsMatch(target, @"^[a-z0-9-]+(\.[a-z0-9-]+)*\.(com|org|net|io|dev|in|co|ai|app|tv|me|edu|gov|uk|us|de|fr|jp|info|xyz|be|gg|ly)(/\S*)?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
+
+    private static string WebUrl(string target) =>
+        target.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || target.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? target : "https://" + target;
 
     /// <summary>
     /// Makes sure injected input can reach the target: if an elevated window has the foreground,

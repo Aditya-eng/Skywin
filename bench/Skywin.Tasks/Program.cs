@@ -70,6 +70,53 @@ if (argv.Contains("--see"))
     return 0;
 }
 
+// --goal <file>: runs one free-form goal (the file's text) on the real desktop with the configured
+// model, printing every step. ask_user is answered with --answer (or left unanswered). Reviews are
+// approved and printed: use only for goals that send, buy and delete nothing.
+if (argv.Contains("--goal"))
+{
+    var goal = File.ReadAllText(Opt("--goal")!).Trim();
+    using var observer = new ScreenObserver();
+    var executor = new ActionExecutor(observer, safety, new DefaultRiskPolicy(settings), log);
+    var host = new PrintingHost(Opt("--answer"));
+    var runner = new AgentRunner(ProviderFactory.Create(settings), observer, executor, safety, log, host,
+        new AppMemory(Path.Combine(Path.GetTempPath(), "skywin-bench-memory")), new AgentOptions { MaxTurns = int.TryParse(Opt("--turns"), out var t) ? t : 40 });
+    var step = 0;
+    var clock = Stopwatch.StartNew();
+    runner.ToolCompleted += (call, result) =>
+    {
+        var text = result.Text.ReplaceLineEndings(" ");
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"[{clock.Elapsed.TotalSeconds,6:F1}s] #{++step} {call.Name} {call.Input.GetRawText()}{(result.IsError ? "  ERROR" : string.Empty)}\n          -> {(text.Length > 400 ? text[..400] + "…" : text)}"));
+    };
+    safety.ReviewHandler = (req, _) =>
+    {
+        Console.WriteLine($"          [review approved] {req}");
+        return Task.FromResult(true);
+    };
+    safety.StateChanged += (state, reason) => Console.WriteLine($"          [safety] {state}: {reason}");
+    Console.WriteLine($"Goal: {goal}\nModel: {settings.Provider} / {settings.Model}\n");
+    var id = safety.StartSession(goal);
+    using var limit = CancellationTokenSource.CreateLinkedTokenSource(safety.SessionToken);
+    limit.CancelAfter(TimeSpan.FromMinutes(int.TryParse(Opt("--minutes"), out var m) ? m : 10));
+    try
+    {
+        var outcome = await runner.RunAsync(goal, id, limit.Token);
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"\nEnd: {outcome.End} after {outcome.Turns} turns, {outcome.Actions} actions, {outcome.Elapsed.TotalSeconds:F0} s, {outcome.InputTokens + outcome.OutputTokens} tokens\nSummary: {outcome.Summary}"));
+    }
+#pragma warning disable CA1031 // report, don't crash
+    catch (Exception ex)
+#pragma warning restore CA1031
+    {
+        Console.WriteLine($"\nFailed: {ex.GetType().Name}: {ex.Message}");
+    }
+
+    safety.Stop("goal finished");
+    ui.Dispose();
+    return 0;
+}
+
 if (argv.Contains("--live"))
 {
     var code = await LiveBench.RunAsync(ui, safety, log, settings, only, runs, argv.Contains("--voice"));
@@ -228,6 +275,51 @@ internal sealed class OracleProvider(BenchTask task) : IModelProvider
             }
 
             yield return new TurnEnded(StopKind.ToolUse);
+        }
+    }
+}
+
+internal sealed class PrintingHost(string? answer) : IAgentHost
+{
+    private readonly System.Text.StringBuilder _text = new();
+
+    public void ShowModelText(string delta)
+    {
+        _text.Append(delta);
+        if (delta.Contains('\n', StringComparison.Ordinal))
+        {
+            Flush();
+        }
+    }
+
+    public void Say(string text)
+    {
+        Flush();
+        Console.WriteLine($"          [say] {text}");
+    }
+
+    public Task<string?> AskUserAsync(string question, CancellationToken cancellationToken)
+    {
+        Flush();
+        Console.WriteLine($"          [ask_user] {question}  => {answer ?? "(no answer)"}");
+        return Task.FromResult(answer);
+    }
+
+    public void Annotate(Annotation annotation)
+    {
+    }
+
+    public void ClearAnnotations()
+    {
+    }
+
+    private void Flush()
+    {
+        var t = _text.ToString().Trim();
+        _text.Clear();
+        if (t.Length > 0)
+        {
+            Console.WriteLine($"          [model] {t.ReplaceLineEndings(" ")}");
         }
     }
 }
