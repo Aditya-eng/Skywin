@@ -71,6 +71,41 @@ public sealed class ActionExecutor
     /// <summary>Session id stamped on log entries.</summary>
     public string? SessionId { get; set; }
 
+    /// <summary>
+    /// The browser the user named ("open Chrome..."). launch starts it even when the model asks
+    /// for another browser, and web addresses open in it instead of the default browser.
+    /// </summary>
+    public Browser? PreferredBrowser { get; set; }
+
+    // The browser (and profile folder) last started this session: web addresses open there.
+    private (Browser Browser, string? ProfileDir)? _lastBrowser;
+
+    /// <summary>True when the risk policy blocks the app outright (never searched, focused or acted on).</summary>
+    public bool IsAppBlocked(string app) =>
+        _policy.Assess(new ActionContext(ToolCatalog.FocusWindow, default, app, string.Empty, null, null, false)).Level == RiskLevel.Blocked;
+
+    /// <summary>
+    /// Brings a window forward for a following action (click_text on something in another window).
+    /// Waits out a pause, refuses blocked apps, logs it. False when Windows refused.
+    /// </summary>
+    public async Task<bool> BringToFrontAsync(nint hwnd, CancellationToken ct)
+    {
+        await _gate.CheckpointAsync(ct).ConfigureAwait(false);
+        var app = WindowList.ProcessOf(hwnd);
+        if (IsAppBlocked(app))
+        {
+            return false;
+        }
+
+        if (InputInjector.ForegroundRoot() == hwnd)
+        {
+            return true;
+        }
+
+        _log.Append(ActionKind.Tool, ToolCatalog.FocusWindow, $"bring {app} to the front", SessionId);
+        return DryRun || await WindowControl.FocusAsync(hwnd, ct).ConfigureAwait(false);
+    }
+
     /// <summary>Cursor travel style.</summary>
     public MouseSpeed MouseSpeed
     {
@@ -406,19 +441,27 @@ public sealed class ActionExecutor
 
             case ToolCatalog.Launch or ToolCatalog.Open:
             {
-                var target = args.Text(tool == ToolCatalog.Launch ? "app" : "target");
-                var summary = $"{(tool == ToolCatalog.Launch ? "start" : "open")} {Short(target, 80)}";
-                return new ActionPlan(Ctx(null, target), summary, summary, default, async ct =>
+                var isLaunch = tool == ToolCatalog.Launch;
+                var target = args.Text(isLaunch ? "app" : "target");
+                var (file, arguments, note, browser, profileDir) = ResolveLaunch(isLaunch, target, isLaunch ? args.OptionalString("profile") : null);
+                var shown = browser is null ? target : browser.Key + (arguments.Length > 0 ? " " + arguments : string.Empty);
+                var summary = $"{(isLaunch ? "start" : "open")} {Short(shown, 100)}";
+                return new ActionPlan(Ctx(null, browser?.Key ?? target), summary, summary + note, default, async ct =>
                 {
-                    var w = await WindowControl.ShellOpenAsync(target, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
+                    if (browser is not null && isLaunch)
+                    {
+                        _lastBrowser = (browser, profileDir);
+                    }
+
+                    var w = await WindowControl.ShellOpenAsync(file, arguments, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
                     if (w is not null)
                     {
                         await WindowControl.FocusAsync(w.Handle, ct).ConfigureAwait(false);
                         _observer.Reset();
-                        return $"opened; new window \"{w.Title}\" ({w.ProcessName})";
+                        return $"opened{note}; new window \"{w.Title}\" ({w.ProcessName})";
                     }
 
-                    return "started; no new window appeared yet (it may reuse an existing window or still be loading)";
+                    return $"started{note}; no new window appeared yet (it may reuse an existing window or still be loading)";
                 });
             }
 
@@ -426,6 +469,97 @@ public sealed class ActionExecutor
                 throw new ToolArgumentException($"unknown tool \"{tool}\"");
         }
     }
+
+    /// <summary>
+    /// Works out what launch/open really start. A browser the user named wins over the model's
+    /// choice; web addresses go to that browser (or the one started earlier in this session,
+    /// in the same profile) instead of the default browser; profile picks a browser profile by
+    /// its name, account name or email, so the profile picker never appears.
+    /// </summary>
+    private (string File, string Arguments, string Note, Browser? Browser, string? ProfileDir) ResolveLaunch(bool isLaunch, string target, string? profileQuery)
+    {
+        var (file, arguments) = WindowControl.SplitCommand(target);
+        Browser? browser;
+        var note = string.Empty;
+        string? url = null;
+        if (isLaunch)
+        {
+            browser = Browsers.Identify(target);
+            if (browser is null)
+            {
+                return profileQuery is null
+                    ? (file, arguments, string.Empty, null, null)
+                    : throw new ToolArgumentException("profile only works when launching a browser (chrome, msedge, brave, vivaldi)");
+            }
+
+            if (PreferredBrowser is { } wanted && wanted.Key != browser.Key)
+            {
+                note = $" (the user asked for {wanted.Name}, so {wanted.Name} was started instead of {browser.Name})";
+                browser = wanted;
+            }
+        }
+        else
+        {
+            if (!IsWebAddress(target))
+            {
+                return (file, arguments, string.Empty, null, null);
+            }
+
+            browser = PreferredBrowser ?? _lastBrowser?.Browser;
+            if (browser is null)
+            {
+                return (target, string.Empty, string.Empty, null, null); // the user's default browser
+            }
+
+            url = target.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? "https://" + target : target;
+            arguments = string.Empty;
+            note = $" in {browser.Name}";
+        }
+
+        string? dir = null;
+        if (profileQuery is not null)
+        {
+            var profiles = Browsers.Profiles(browser);
+            var found = Browsers.MatchProfile(profiles, profileQuery);
+            dir = found.Count switch
+            {
+                1 => found[0].Directory,
+                0 when profiles.Count == 0 => throw new ToolArgumentException($"{browser.Name} has no profiles to choose from on this PC"),
+                0 => throw new ToolArgumentException($"no {browser.Name} profile matches \"{profileQuery}\". Its profiles: {ProfileNames(profiles)}. Ask the user which one."),
+                _ => throw new ToolArgumentException($"{found.Count} {browser.Name} profiles match \"{profileQuery}\": {ProfileNames(found)}. Ask the user which one (they can say its name or email)."),
+            };
+            note += $" in profile \"{found[0].DisplayName}\"";
+        }
+        else if (!isLaunch && _lastBrowser is { } last && last.Browser.Key == browser.Key)
+        {
+            dir = last.ProfileDir;
+        }
+
+        var parts = new List<string>();
+        if (dir is not null)
+        {
+            parts.Add($"--profile-directory=\"{dir}\"");
+        }
+
+        if (isLaunch && Browsers.Identify(target)?.Key == browser.Key && arguments.Length > 0)
+        {
+            parts.Add(arguments);
+        }
+
+        if (url is not null)
+        {
+            parts.Add(url);
+        }
+
+        return (Browsers.AppPath(browser.Key + ".exe") ?? browser.Key, string.Join(' ', parts), note, browser, dir);
+
+        static string ProfileNames(IEnumerable<BrowserProfile> profiles) =>
+            string.Join(", ", profiles.Select(p => p.AccountName is { } a && !string.Equals(a, p.DisplayName, StringComparison.OrdinalIgnoreCase) ? $"\"{p.DisplayName}\" ({a})" : $"\"{p.DisplayName}\""));
+    }
+
+    private static bool IsWebAddress(string target) =>
+        target.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || target.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+        || target.StartsWith("www.", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Makes sure injected input can reach the target: if an elevated window has the foreground,

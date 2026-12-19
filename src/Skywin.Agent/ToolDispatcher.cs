@@ -2,7 +2,12 @@ using Skywin.Actuation;
 using Skywin.Core;
 using Skywin.Core.Models;
 using Skywin.Core.Tools;
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
 using Skywin.Perception;
+using Skywin.Perception.Search;
+using Skywin.Perception.Uia;
 using Skywin.Perception.Windows;
 
 namespace Skywin.Agent;
@@ -18,6 +23,9 @@ public sealed record DispatchOptions
 
     /// <summary>look returns the full text view instead of a screenshot (live mode: the model already sees video).</summary>
     public bool LookAsText { get; init; }
+
+    /// <summary>Windows that click_text/find_text never search (e.g. the MCP client's terminal, which shows the request).</summary>
+    public Func<nint, bool> SkipWindow { get; init; } = _ => false;
 }
 
 /// <summary>
@@ -33,6 +41,7 @@ public sealed class ToolDispatcher
     private readonly IAgentHost _host;
     private readonly AppMemory _memory;
     private readonly DispatchOptions _options;
+    private readonly ScreenSearch _search;
 
     /// <summary>Creates a dispatcher.</summary>
     public ToolDispatcher(ScreenObserver observer, ActionExecutor executor, IActionLog log, IAgentHost host, AppMemory memory, DispatchOptions? options = null)
@@ -43,6 +52,12 @@ public sealed class ToolDispatcher
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _memory = memory ?? throw new ArgumentNullException(nameof(memory));
         _options = options ?? new DispatchOptions();
+        _search = new ScreenSearch
+        {
+            SkipApp = executor.IsAppBlocked,
+            SkipWindow = _options.SkipWindow,
+            Front = () => _observer.TargetSelector()?.Handle ?? 0,
+        };
     }
 
     /// <summary>Runs a call. Done is set when the call was <c>done</c>. Throws only on cancellation.</summary>
@@ -50,6 +65,13 @@ public sealed class ToolDispatcher
     {
         try
         {
+            if (call.Name == ToolCatalog.ClickText)
+            {
+                return _options.Teaching
+                    ? (new ToolResult(call.Id, "Teaching mode: do not act. Use find_text, then point at it with annotate.", IsError: true), null)
+                    : (await ClickTextAsync(call, new ToolArgs(call.Input), ct).ConfigureAwait(false), null);
+            }
+
             if (ToolCatalog.Acting.Contains(call.Name))
             {
                 if (_options.Teaching)
@@ -77,6 +99,9 @@ public sealed class ToolDispatcher
 
                     var jpeg = await Task.Run(_observer.Screenshot, ct).ConfigureAwait(false);
                     return (jpeg is null ? Error(call, "no window to capture") : new ToolResult(call.Id, "Screenshot of the current window; pink boxes show element ids.", ImageJpeg: jpeg), null);
+
+                case ToolCatalog.FindText:
+                    return (await FindTextAsync(call, args, ct).ConfigureAwait(false), null);
 
                 case ToolCatalog.ListWindows:
                     var windows = WindowList.Visible();
@@ -216,6 +241,145 @@ public sealed class ToolDispatcher
 
         return new Annotation(shape, at.X, at.Y, at.W, at.H, text, color, to);
     }
+
+    private static readonly HashSet<string> ClickableRoles = new(StringComparer.Ordinal)
+    {
+        "button", "link", "listitem", "menuitem", "tab", "treeitem", "checkbox", "radio", "splitbutton", "dataitem", "headeritem",
+    };
+
+    /// <summary>
+    /// "Click Sam Lee": find it the way eyes would (every visible window, then the pixels),
+    /// bring its window forward, work out what a click there actually hits (the profile card
+    /// the label belongs to, not the rename box under it), refuse to guess between equally good
+    /// matches, then click through the executor so policy, review, preview and logging apply.
+    /// </summary>
+    private async Task<ToolResult> ClickTextAsync(ToolCall call, ToolArgs args, CancellationToken ct)
+    {
+        var text = args.Text("text");
+        var near = args.OptionalString("near");
+        var candidates = (await _search.FindAsync(text, ct: ct).ConfigureAwait(false)).Where(m => m.TextScore >= 60).ToList();
+        if (candidates.Count == 0)
+        {
+            return Error(call, $"\"{text}\" is not visible anywhere on screen (every window and the pixels were checked). It may be scrolled away, still loading or worded differently: scroll, wait, or look.");
+        }
+
+        if (near is not null)
+        {
+            var anchor = (await _search.FindAsync(near, ct: ct).ConfigureAwait(false)).FirstOrDefault(m => m.TextScore >= 60);
+            if (anchor is null)
+            {
+                return Error(call, $"found \"{text}\" but not \"{near}\" (the near text); drop near or use other words");
+            }
+
+            var good = candidates[0].Score - 12;
+            candidates = candidates.Where(m => m.Score >= good).OrderBy(m => Distance(m.Bounds, anchor.Bounds)).ToList();
+        }
+
+        // What is in front comes first: act elsewhere only when it is not in the window being worked in.
+        var front = _observer.TargetSelector()?.Handle ?? 0;
+        if (candidates.Any(m => m.Window == front && m.TextScore >= 85) && candidates[0].Window != front)
+        {
+            candidates = candidates.Where(m => m.Window == front).ToList();
+        }
+
+        var best = candidates[0];
+        if (!await _executor.BringToFrontAsync(best.Window, ct).ConfigureAwait(false))
+        {
+            return Error(call, $"\"{text}\" is in {best.App}, which Skywin may not use or Windows would not bring to the front");
+        }
+
+        var view = await Task.Run(() => _observer.Observe(forceFull: true), ct).ConfigureAwait(false);
+        UiNode? Hit(TextMatch m) => view is not null && view.Window.Handle == m.Window ? ClickableAt(view.Snapshot.Root, m.Bounds) : null;
+
+        if (near is null)
+        {
+            var top = candidates.Where(m => m.Score >= best.Score - 2).ToList();
+            var targets = top.Select(m => (Match: m, Node: Hit(m)))
+                .GroupBy(t => t.Node?.Id.ToString(CultureInfo.InvariantCulture) ?? $"{t.Match.Bounds.Center}")
+                .Select(g => g.First())
+                .ToList();
+            if (targets.Count > 1)
+            {
+                var sb = new StringBuilder($"\"{text}\" is visible in {targets.Count} places, so nothing was clicked:\n");
+                foreach (var (m, node) in targets.Take(6))
+                {
+                    sb.Append("- \"").Append(m.Text).Append('"')
+                      .Append(node is null ? string.Empty : $" on {node.Role} \"{Short(node.Name)}\" #{node.Id}")
+                      .Append(CultureInfo.InvariantCulture, $" in {m.App} at {m.Bounds.Center.X},{m.Bounds.Center.Y}\n");
+                }
+
+                return Error(call, sb.Append("Ask the user which one they mean, or call click_text again with near (text next to the right one), or click the #id.").ToString());
+            }
+        }
+
+        var hit = Hit(best);
+        var input = new Dictionary<string, object>();
+        if (hit is not null)
+        {
+            input["id"] = hit.Id;
+        }
+        else
+        {
+            (input["x"], input["y"]) = (best.Bounds.Center.X, best.Bounds.Center.Y);
+        }
+
+        if (args.OptionalString("button") is { } button)
+        {
+            input["button"] = button;
+        }
+
+        if (args.Bool("double"))
+        {
+            input["double"] = true;
+        }
+
+        var result = await _executor.ExecuteAsync(new ToolCall(call.Id, ToolCatalog.Click, JsonSerializer.SerializeToElement(input)), ct).ConfigureAwait(false);
+        var what = hit is not null ? $"{hit.Role} \"{Short(hit.Name)}\"" : $"text at {best.Bounds.Center.X},{best.Bounds.Center.Y}";
+        var how = best.FromOcr ? "seen in the pixels" : "found in the app's screen description";
+        return result with
+        {
+            Text = result.IsError
+                ? $"Found \"{best.Text}\" ({what} in {best.App}) but clicking failed: {result.Text}"
+                : $"Clicked \"{best.Text}\": {what} in {best.App} ({how}). {result.Text}",
+        };
+    }
+
+    private async Task<ToolResult> FindTextAsync(ToolCall call, ToolArgs args, CancellationToken ct)
+    {
+        var text = args.Text("text");
+        var found = (await _search.FindAsync(text, ct: ct).ConfigureAwait(false)).Where(m => m.TextScore >= 60).Take(6).ToList();
+        if (found.Count == 0)
+        {
+            return new ToolResult(call.Id, $"\"{text}\" is not visible anywhere on screen.");
+        }
+
+        var last = _observer.Last;
+        var sb = new StringBuilder();
+        foreach (var m in found)
+        {
+            var node = last is not null && last.Window.Handle == m.Window ? ClickableAt(last.Snapshot.Root, m.Bounds) : null;
+            sb.Append(CultureInfo.InvariantCulture, $"- \"{m.Text}\" ({m.Role}{(m.FromOcr ? ", seen in the pixels" : string.Empty)}) in {m.App} at {m.Bounds.Center.X},{m.Bounds.Center.Y}")
+              .Append(node is null ? string.Empty : $"; a click there hits {node.Role} \"{Short(node.Name)}\" #{node.Id}")
+              .Append('\n');
+        }
+
+        return new ToolResult(call.Id, sb.ToString().TrimEnd());
+    }
+
+    /// <summary>The smallest clickable element under the centre of a match: what a click there would press.</summary>
+    internal static UiNode? ClickableAt(UiNode root, PixelRect match)
+    {
+        var (x, y) = match.Center;
+        return root.DescendantsAndSelf()
+            .Where(n => ClickableRoles.Contains(n.Role) && !n.Bounds.IsEmpty && ScreenSearch.Inside(n.Bounds, x, y) && !n.State.HasFlag(UiState.Disabled))
+            .OrderBy(n => (long)n.Bounds.Width * n.Bounds.Height)
+            .FirstOrDefault();
+    }
+
+    private static double Distance(PixelRect a, PixelRect b) =>
+        Math.Sqrt(Math.Pow(a.Center.X - b.Center.X, 2) + Math.Pow(a.Center.Y - b.Center.Y, 2));
+
+    private static string Short(string s) => s.Length <= 60 ? s : s[..60] + "…";
 
     private static ToolResult Error(ToolCall call, string message) => new(call.Id, message, IsError: true);
 }

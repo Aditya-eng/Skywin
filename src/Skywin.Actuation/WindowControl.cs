@@ -36,7 +36,14 @@ public static class WindowControl
             // has focus, in which case SetForegroundWindow alone may still succeed.
             if (!Elevation.IsAboveUs(InputInjector.ForegroundRoot()))
             {
-                InputInjector.UnlockForeground();
+                try
+                {
+                    InputInjector.UnlockForeground();
+                }
+                catch (InvalidOperationException)
+                {
+                    // Input refused (secure desktop, sandboxed caller): SetForegroundWindow may still work.
+                }
             }
 
             SetForegroundWindow(hwnd);
@@ -96,10 +103,16 @@ public static class WindowControl
     /// Starts an app or opens a file/URL through the shell, then waits up to
     /// <paramref name="timeout"/> for a new window to appear. Returns it, or null.
     /// </summary>
-    public static async Task<WindowInfo?> ShellOpenAsync(string target, TimeSpan timeout, CancellationToken ct)
+    public static Task<WindowInfo?> ShellOpenAsync(string target, TimeSpan timeout, CancellationToken ct)
+    {
+        var (file, arguments) = SplitCommand(target);
+        return ShellOpenAsync(file, arguments, timeout, ct);
+    }
+
+    /// <summary>Starts a program with arguments through the shell and waits for its new window, as above.</summary>
+    public static async Task<WindowInfo?> ShellOpenAsync(string file, string arguments, TimeSpan timeout, CancellationToken ct)
     {
         var before = WindowList.Visible().Select(w => w.Handle).ToHashSet();
-        var (file, arguments) = SplitCommand(target);
         using (Process.Start(new ProcessStartInfo(file, arguments) { UseShellExecute = true }))
         {
         }

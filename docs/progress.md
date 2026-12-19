@@ -2,6 +2,63 @@
 
 Handoff notes so work can stop and resume cleanly. Newest first.
 
+## 2026-12-19 · v0.3.0: "eyes" (click_text / find_text), browser and profile routing, COM crash fixed
+
+User report: an "Unexpected HRESULT" crash; asked for Chrome but got Edge; asking for a profile by name should find it on screen and click it, the way eyes would. (They were still running the 0.2.0 build.)
+
+Causes:
+- **"Unexpected HRESULT ... COM component"**: `UiaChangeWatcher`'s constructor registering the focus-changed handler. Windows sometimes refuses this when several UIA clients start at once; it was reproduced as a flaky test. It is now retried 3 times, after which Skywin carries on without focus events (`FocusEvents` is false and waits use their time limits).
+- **Edge**: the model (Gemini Flash-Lite) chose `launch msedge` itself. It saw only the front window and knew nothing about the installed browsers.
+- **Profile clicking**: the model had to find ids in one window's tree, but Chrome's profile picker draws account names only as pixels.
+
+Built (tool schema change: new `click_text` and `find_text`; `launch` gains `profile`):
+- `src/Skywin.Perception/Search/`:
+  - `TextMatcher` scores matches: exact 100, whole words 85–90, substring 70, any order 60, close spelling ~48–58.
+  - `ScreenOcr` runs Windows.Media.Ocr over the virtual screen, tiled to MaxImageDimension.
+  - `ScreenSearch` looks at the window being worked in first, pixels included, before anything else counts. That window is `ScreenObserver.TargetSelector()`, which skips the panel and an MCP client's terminal.
+  - It counts only what is visible (WindowFromPoint must return the element's window).
+  - Ranking: clickable roles +8; edit/combobox and value matches −25 (clicking them edits); large containers −15; paragraphs −10; front window +12; a clickable element containing a matching label +6. This puts a profile card above its "More actions" button and its rename box.
+  - It never searches Skywin processes, blocked apps or skipped windows.
+  - Windows projects now target `net10.0-windows10.0.19041.0`.
+- `ToolDispatcher.ClickTextAsync`:
+  - Finds the matches, prefers the front window, and brings the match's window forward. `ActionExecutor.BringToFrontAsync` checkpoints, refuses blocked apps and logs.
+  - Clicks the smallest clickable element under the label (`ClickableAt`) by id, or else the point.
+  - If equally good matches (within 2 points) lead to different elements, it clicks nothing and lists them, so the model asks the user or uses `near`.
+  - `find_text` lists the matches with the id a click would hit.
+- `Browsers` (Actuation):
+  - Knows the installed browsers (App Paths) and the default (UserChoice).
+  - `Mentioned` picks out the browser named in the goal, a later redirect or a live transcript. The last mention wins, and a bare "edge" counts only in phrases like "open edge".
+  - Reads profiles from Local State `info_cache`. `MatchProfile` matches the profile name, the account name, the email or the email's local part. Emails are matched locally and never sent to the model; several matches are reported, not guessed.
+  - Executor: `PreferredBrowser` overrides the model's browser choice. Web addresses open in that browser, or in the browser started this session, with the same profile. `launch {app, profile}` becomes `--profile-directory`.
+- `DesktopContext`: the first message (step mode) and the live start context list the open windows and the installed, default and requested browsers.
+- Prompts (step, live, MCP instructions):
+  - use click_text for things that have a name
+  - use exactly the app the user names
+  - use launch with a profile
+  - ask when a match is ambiguous
+- The panel shows the version and warns when a newer `Skywin-x.y.z-win-x64` build sits next to it.
+- `WindowControl.FocusAsync`: a refused Alt tap no longer aborts launch.
+- Bench:
+  - `Skywin.Bench -- --find "<text>" [n]` prints search results with scores.
+  - `Skywin.Tasks -- --see <file.jsonl>` runs tool calls through the real dispatcher on the desktop, without a model.
+
+Verified on the dev PC:
+- `--find` on Chrome's profile picker:
+  - A profile's name ranks its card first, above "More actions" and the rename box, in 65 ms when the front window has an exact match.
+  - An account name shared by three profiles gives three equal matches.
+- `--see`:
+  - `launch chrome` with a profile given by its email name opened that profile directly in 0.4 s.
+  - A shared account name reported the three matching profiles.
+- Before the front-first fix, `click_text` clicked a matching item in another visible browser window, because Chrome's pixels weren't read once a match existed elsewhere. Fixed: the pixels are read whenever the front window has no strong match, and front-window matches take precedence.
+  - The rerun stopped because the user was using the PC, so the safety layer paused it. **The end-to-end click on the picker after the fix is not yet verified.**
+- 154 non-interactive tests pass, run 5 times in a row (`SeeingTests`: matcher, browser mention and identify, profiles, ranking, ClickableAt, launch routing in dry run).
+- The local Claude Code MCP registration points at `artifacts/Skywin-0.3.0-win-x64`.
+- Claude Code's Bash tool on the dev PC cannot send input (SendInput returns 0); run input tests from PowerShell.
+
+Next:
+1. On a quiet desktop, run `Skywin.Tasks --see` with the picker scenario: launch chrome; click_text an ambiguous account name (expect the list); click_text a unique profile name (expect that profile to open).
+2. Run a full Gmail task with Gemini.
+
 ## 2026-12-19 · v0.2.2: the "Operation timed out" root cause, adaptive screen reads
 
 **Cause (reproduced):** not slow apps and not the model. After the agent chose a profile in Chrome's profile picker, the next screen read targeted the picker window while it was closing. UIA returned UIA_E_ELEMENTNOTAVAILABLE 0x80040201 (Windows shows it with the generic "event subscribers" text), or UIA_E_TIMEOUT 0x80131505 when the dying window hung. The v0.2.1 retry re-read the same dying window. Repro: `bench/Skywin.Bench -- --chrome-picker <chrome.exe>`: before the fix the first read after the click fails at ~0.2 s; with the fix the agent's next read returns the new Chrome window in ~0.5 s after 1 failed attempt (3/3 runs).

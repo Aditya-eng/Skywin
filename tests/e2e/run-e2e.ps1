@@ -5,7 +5,7 @@
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repo = Resolve-Path "$here/../.."
-$exe = "$repo/src/Skywin.App/bin/Debug/net10.0-windows/Skywin.App.exe"
+$exe = "$repo/src/Skywin.App/bin/Debug/net10.0-windows10.0.19041.0/Skywin.App.exe"
 $work = Join-Path ([IO.Path]::GetTempPath()) ("skywin-e2e-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $work | Out-Null
 '{ "provider": "openai-compatible", "model": "scripted", "baseUrl": "http://127.0.0.1:18080/v1", "images": false, "reviewTimeoutSeconds": 60 }' | Set-Content -Encoding utf8 "$work/settings.json"

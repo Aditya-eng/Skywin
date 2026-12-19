@@ -348,6 +348,11 @@ public sealed class LiveAgent : IDisposable
                     break;
                 case LiveUserTranscript u:
                     UserSaid?.Invoke(u.Text);
+                    if (Browsers.Mentioned(u.Text) is { } browser)
+                    {
+                        _executor.PreferredBrowser = browser;
+                    }
+
                     if (!string.IsNullOrWhiteSpace(u.Text))
                     {
                         Interlocked.Exchange(ref _lastUserTicks, Stopwatch.GetTimestamp());
@@ -625,7 +630,7 @@ public sealed class LiveAgent : IDisposable
 
     private string StartContext(Observation? first)
     {
-        var sb = new StringBuilder("\n\nWhen the session started, the active window was:\n");
+        var sb = new StringBuilder("\n\n" + DesktopContext.Describe(null) + "When the session started, the active window was:\n");
         if (first is null)
         {
             return sb.Append("(no window is open)\n").ToString();
@@ -693,6 +698,8 @@ internal static class LivePrompts
         - Start acting as soon as you understand the request; you do not need to wait for the user to finish if the first step is clear and safe.
         - Prefer element ids: call look to get the text view of the active window (lines like #12 button "Save" @x,y,w,h), then use invoke, set_value, toggle, select, expand or click with id. These are fast and exact.
         - Use x/y only for things with no id (canvases, images). x and y are 0-1000 across the video frame (0,0 top-left, 1000,1000 bottom-right).
+        - To click something you can name (a profile, button, link, tab, file, contact), use click_text with its words: it scans every visible window and the pixels like eyes do and clicks the right thing. If it reports several matches, ask the user which one.
+        - Use exactly the app the user names; for a browser profile use launch with profile (its name or email), which skips the profile picker.
         - Keyboard shortcuts are often fastest (ctrl+s, ctrl+l in browsers). Use focus_window to switch apps and launch to start one.
         - After each action you get what changed on screen as text. If a result says the target changed or moved, look again before retrying.
         - If a tool fails (no matching window, element not found), do not give up: call look, see what is actually there, and try another way. The task is usually in the window that is already open.

@@ -40,6 +40,36 @@ safety.ReviewHandler = (req, _) =>
     return Task.FromResult(true);
 };
 
+// --see "<tool json>" ...: runs tool calls through Skywin's real dispatcher, executor and safety
+// layer on the real desktop (no model). Each argument is {"name":..., "input":{...}}.
+if (argv.Contains("--see"))
+{
+    using var observer = new ScreenObserver();
+    var executor = new ActionExecutor(observer, safety, new DefaultRiskPolicy(settings), log) { MouseSpeed = MouseSpeed.Fast };
+    var dispatcher = new ToolDispatcher(observer, executor, log, new NullAgentHost(), new AppMemory(Path.Combine(Path.GetTempPath(), "skywin-bench-memory")));
+    safety.StartSession("see demo");
+    var n = 0;
+    var steps = argv.SkipWhile(a => a != "--see").Skip(1).ToList();
+    if (steps is [var file] && File.Exists(file))
+    {
+        steps = File.ReadAllLines(file).Where(l => l.Trim().StartsWith('{')).ToList(); // one JSON call per line
+    }
+
+    foreach (var json in steps)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        var call = new ToolCall((++n).ToString(CultureInfo.InvariantCulture), doc.RootElement.GetProperty("name").GetString()!, doc.RootElement.GetProperty("input").Clone());
+        var clock = Stopwatch.StartNew();
+        var (result, _) = await dispatcher.DispatchAsync(call, default);
+        Console.WriteLine($"> {call.Name} {call.Input.GetRawText()}  [{clock.ElapsedMilliseconds} ms]{(result.IsError ? "  ERROR" : string.Empty)}\n{result.Text}\n");
+        await Task.Delay(2500);
+    }
+
+    safety.Stop("demo finished");
+    ui.Dispose();
+    return 0;
+}
+
 if (argv.Contains("--live"))
 {
     var code = await LiveBench.RunAsync(ui, safety, log, settings, only, runs, argv.Contains("--voice"));

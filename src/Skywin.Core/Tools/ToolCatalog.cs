@@ -12,6 +12,7 @@ public static class ToolCatalog
 {
     // Acting tools (go through the safety gate and risk policy).
     public const string Click = "click";
+    public const string ClickText = "click_text";
     public const string TypeText = "type_text";
     public const string PressKeys = "press_keys";
     public const string Scroll = "scroll";
@@ -29,6 +30,7 @@ public static class ToolCatalog
 
     // Perception and control tools (no side effects on the user's apps).
     public const string Look = "look";
+    public const string FindText = "find_text";
     public const string ListWindows = "list_windows";
     public const string Wait = "wait";
     public const string Annotate = "annotate";
@@ -41,14 +43,14 @@ public static class ToolCatalog
     /// <summary>Tools that change something in the user's apps.</summary>
     public static readonly IReadOnlySet<string> Acting = new HashSet<string>(StringComparer.Ordinal)
     {
-        Click, TypeText, PressKeys, Scroll, Drag, Invoke, SetValue, Toggle, Select, Expand, Collapse,
+        Click, ClickText, TypeText, PressKeys, Scroll, Drag, Invoke, SetValue, Toggle, Select, Expand, Collapse,
         FocusWindow, CloseWindow, Launch, Open,
     };
 
     /// <summary>Tools allowed in teaching mode (point and explain, never act).</summary>
     public static readonly IReadOnlySet<string> TeachingSafe = new HashSet<string>(StringComparer.Ordinal)
     {
-        Look, ListWindows, Wait, Annotate, ClearAnnotations, Say, AskUser, Done, Remember,
+        Look, FindText, ListWindows, Wait, Annotate, ClearAnnotations, Say, AskUser, Done, Remember,
     };
 
     /// <summary>All tool definitions, in a fixed order (keeps the prompt cache stable).</summary>
@@ -57,6 +59,10 @@ public static class ToolCatalog
         T(Click, "Click an element by id (preferred) or a screen point. Prefer invoke/toggle/select for buttons, checkboxes and list items when they work.",
             P(("id", Int("Element id from the screen, e.g. 12 for #12")), ("x", Int("Screen x in pixels, only if there is no id")), ("y", Int("Screen y in pixels")),
               ("button", Enum("Mouse button", "left", "right", "middle")), ("double", Bool("Double-click"))), []),
+        T(ClickText, "Click something by the words on it, the way a person scans the screen: a profile, button, link, tab, menu entry, file or contact. Searches every visible window (front first) and the pixels, and clicks the best visible match (the card or button the label belongs to). If several things match equally it does not guess: it lists them, so ask the user or narrow it with near. Use this whenever you can name what to click.",
+            P(("text", Str("The words shown on it, or what the user called it, e.g. \"SAM WORK\", \"Compose\", \"Downloads\"")),
+              ("near", Str("Optional: other text close to the right one, to pick among several matches (e.g. the email under a profile name)")),
+              ("button", Enum("Mouse button", "left", "right")), ("double", Bool("Double-click (open a file)"))), ["text"]),
         T(TypeText, "Type text at the keyboard focus. Give id to focus that element first. Use \\n for Enter only when you mean it.",
             P(("text", Str("Text to type")), ("id", Int("Element to focus first")), ("submit", Bool("Press Enter afterwards"))), ["text"]),
         T(PressKeys, "Press a key or chord, e.g. \"ctrl+s\", \"alt+f4\", \"enter\", \"ctrl+shift+t\", \"pagedown\".",
@@ -75,8 +81,11 @@ public static class ToolCatalog
         T(Collapse, "Collapse a combo box, tree item or menu.", P(("id", Int("Element id"))), ["id"]),
         T(FocusWindow, "Bring a window to the front. Matches title or app name (case-insensitive substring).", P(("query", Str("Part of the title or app name"))), ["query"]),
         T(CloseWindow, "Close the current window (the app may ask to save).", P(("query", Str("Optional: which window; default the current one"))), []),
-        T(Launch, "Start an app by name, e.g. \"notepad\", \"calc\", \"msedge\", \"ms-settings:\".", P(("app", Str("App name or shell URI"))), ["app"]),
+        T(Launch, "Start an app by name, e.g. \"notepad\", \"calc\", \"chrome\", \"ms-settings:\". Use exactly the app the user named. For a browser, profile opens it straight in that profile (no profile picker).",
+            P(("app", Str("App name or shell URI")), ("profile", Str("Browsers only: the profile the user named: its name, the account's name or email"))), ["app"]),
         T(Open, "Open a file, folder or web URL with its default app.", P(("target", Str("Path or URL"))), ["target"]),
+        T(FindText, "Find where some text is visible on screen (every window, and the pixels) without clicking. Returns the matches with their app, role, position and #id when in the current window.",
+            P(("text", Str("Text to look for"))), ["text"]),
         T(Look, "Get a screenshot of the current window with element ids drawn on it. Use when the text view is not enough.", P(), []),
         T(ListWindows, "List open windows (app and title).", P(), []),
         T(Wait, "Wait for the screen to change, or with until_text until some element's text or value contains it (page loaded, dialog shown, download finished). Returns what changed. Never sleeps blindly.", P(("seconds", Num("Seconds to wait at most (max 30; default 2, or 10 with until_text)")), ("until_text", Str("Optional: stop as soon as an element on screen contains this text (case-insensitive)"))), []),

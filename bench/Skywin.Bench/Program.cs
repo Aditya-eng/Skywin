@@ -19,6 +19,24 @@ if (args is ["--open", .. var targets])
     return;
 }
 
+if (args is ["--find", var query, .. var rest])
+{
+    var search = new Skywin.Perception.Search.ScreenSearch();
+    var sw0 = Stopwatch.StartNew();
+    var ui = search.FindInUi(query);
+    var uiMs = sw0.ElapsedMilliseconds;
+    sw0.Restart();
+    var px = await search.FindInPixelsAsync(query);
+    var pxMs = sw0.ElapsedMilliseconds;
+    Console.WriteLine($"UI Automation search: {uiMs} ms, {ui.Count} matches; OCR search: {pxMs} ms, {px.Count} matches (OCR available: {Skywin.Perception.Search.ScreenOcr.Available})");
+    foreach (var m in Skywin.Perception.Search.ScreenSearch.Rank([.. ui, .. px]).Take(rest.Length > 0 ? int.Parse(rest[0], CultureInfo.InvariantCulture) : 8))
+    {
+        Console.WriteLine($"  {m.Score,4} ({m.TextScore,3}) {(m.FromOcr ? "ocr" : "ui "),-4}{m.Role,-10}{m.App,-16}@{m.Bounds.X},{m.Bounds.Y} {m.Bounds.Width}x{m.Bounds.Height}  \"{(m.Text.Length > 40 ? m.Text[..40] + "…" : m.Text)}\"");
+    }
+
+    return;
+}
+
 if (args is ["--chrome-picker", var chrome])
 {
     await PickerRepro.RunAsync(chrome);

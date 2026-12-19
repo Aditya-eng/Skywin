@@ -70,7 +70,7 @@ var executor = new ActionExecutor(observer, safety, new DefaultRiskPolicy(settin
 };
 var timeout = TimeSpan.FromSeconds(settings.ReviewTimeoutSeconds);
 var host = new OverlayHost(ui!, overlay!);
-var tools = new ToolDispatcher(observer, executor, log, host, new AppMemory(AppMemory.DefaultDirectory), new DispatchOptions { Images = true });
+var tools = new ToolDispatcher(observer, executor, log, host, new AppMemory(AppMemory.DefaultDirectory), new DispatchOptions { Images = true, SkipWindow = h => h == clientWindow });
 McpServer? server = null;
 
 executor.Previewing += p => ui!.BeginInvoke(() =>

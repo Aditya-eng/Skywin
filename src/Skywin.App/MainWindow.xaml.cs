@@ -546,7 +546,7 @@ public partial class MainWindow : Window, IAgentHost
 
     private void ShowMode()
     {
-        var flags = new List<string> { _settings.Provider == "anthropic" ? _settings.Model + " · " + _settings.Effort : _settings.Model + " @ " + (_settings.BaseUrl ?? "?"), "live: " + _settings.LiveModel };
+        var flags = new List<string> { "v" + Version, _settings.Provider == "anthropic" ? _settings.Model + " · " + _settings.Effort : _settings.Model + " @ " + (_settings.BaseUrl ?? "?"), "live: " + _settings.LiveModel };
         if (_settings.DryRun)
         {
             flags.Add("dry run");
@@ -558,6 +558,41 @@ public partial class MainWindow : Window, IAgentHost
         }
 
         ModeText.Text = string.Join(" · ", flags);
+        if (NewerBuild() is { } newer)
+        {
+            ModeText.Text += $"\n⚠ You are running an old build. Newer: {newer}";
+        }
+    }
+
+    private static string Version =>
+        typeof(MainWindow).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "?";
+
+    /// <summary>
+    /// While testing, builds pile up side by side (artifacts/Skywin-0.2.0-win-x64, -0.2.1-...).
+    /// Returns the path of a newer one next to this one, so an old build is never tested by mistake.
+    /// </summary>
+    private static string? NewerBuild()
+    {
+        try
+        {
+            var here = new DirectoryInfo(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar));
+            var mine = typeof(MainWindow).Assembly.GetName().Version;
+            if (here.Parent is null || mine is null || !here.Name.StartsWith("Skywin-", StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            return here.Parent.GetDirectories("Skywin-*-win-*")
+                .Select(d => (Dir: d, Ok: System.Version.TryParse(d.Name.Split('-')[1], out var v), V: v))
+                .Where(x => x.Ok && x.V! > new Version(mine.Major, mine.Minor, mine.Build) && File.Exists(Path.Combine(x.Dir.FullName, "Skywin.App.exe")))
+                .OrderByDescending(x => x.V)
+                .Select(x => Path.Combine(x.Dir.FullName, "Skywin.App.exe"))
+                .FirstOrDefault();
+        }
+        catch (IOException)
+        {
+            return null;
+        }
     }
 
     private void ShowState(SessionState state, string reason)

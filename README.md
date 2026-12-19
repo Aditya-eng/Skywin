@@ -2,12 +2,14 @@
 
 Open-source Windows agent that operates your PC in real time from voice or text: it reads the screen, clicks, types and moves between apps while you watch, and you can take over at any moment.
 
-> Status: 0.2.2, early. Tested on the dev machine with scripted models, step mode with Gemini 3.5 Flash-Lite (5/5) and live mode with Gemini Live (5/5 typed). Expect rough edges. Design and milestones: [CLAUDE.md](CLAUDE.md). Detailed progress and known limits: [docs/progress.md](docs/progress.md).
+> Status: 0.3.0, early. Tested on the dev machine with scripted models, step mode with Gemini 3.5 Flash-Lite (5/5) and live mode with Gemini Live (5/5 typed). Expect rough edges. Design and milestones: [CLAUDE.md](CLAUDE.md). Detailed progress and known limits: [docs/progress.md](docs/progress.md).
 
 ## What it does
 
 - **Live mode** (**● Live**): talk to Skywin and it acts while you are still speaking, and answers out loud. Your voice and the screen (about one frame a second, more when it changes) stream to Gemini Live; tool calls come back and run through the same safety layer. Needs a Gemini API key (free tier works).
 - **Type or say a task** ("fill in this form with…", "start the download and open the file when it's done"). Press **Ctrl+Alt+Space** or **🎤 Talk** to speak; speech is recognised on your PC (Whisper, downloaded once after asking).
+- **Finds things like eyes do**: "click Sam's profile" looks at the window you're working in first (its accessibility text and its pixels, via the OCR built into Windows), then the other visible windows, and clicks what the label belongs to (the profile card, not the rename box). If the same words appear in several places it asks which one instead of guessing.
+- **Uses the app you name**: say Chrome and it starts Chrome, never Edge or your default browser; links open there too. "Open Chrome as sam.work" opens that profile directly, matching the profile name, account name or email locally on your PC.
 - **Reads the screen as text** through Windows UI Automation (buttons, fields, lists with short ids), not screenshots: 5–15× fewer tokens per step for most apps. Screenshots with element ids drawn on them are used only when an app exposes too little.
 - **Acts directly**: presses buttons, sets fields, ticks boxes and picks list items through UI Automation, falls back to real mouse and keyboard input when needed. Each tool call runs as soon as the model finishes writing it; after acting it sends back only what changed.
 - **Stays out of the way**: the panel minimises when you switch to another window, and when it sits over something Skywin needs to click (turn off in Settings).

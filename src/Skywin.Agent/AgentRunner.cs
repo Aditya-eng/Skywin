@@ -85,6 +85,12 @@ public sealed class AgentRunner
         {
             _redirects.Add(instruction);
         }
+
+        // "No, use Chrome": a browser named later wins.
+        if (Browsers.Mentioned(instruction) is { } browser)
+        {
+            _executor.PreferredBrowser = browser;
+        }
     }
 
     /// <summary>Runs one task to completion, cancellation or the turn limit.</summary>
@@ -93,6 +99,7 @@ public sealed class AgentRunner
         ArgumentException.ThrowIfNullOrWhiteSpace(goal);
         var clock = Stopwatch.StartNew();
         _executor.SessionId = sessionId;
+        _executor.PreferredBrowser = Browsers.Mentioned(goal);
         _observer.Reset();
         int turns = 0, actions = 0, inTok = 0, outTok = 0;
 
@@ -212,6 +219,7 @@ public sealed class AgentRunner
     {
         var sb = new StringBuilder();
         sb.Append("Task from the user: ").Append(goal).Append('\n');
+        sb.Append(DesktopContext.Describe(_executor.PreferredBrowser));
         if (obs is not null)
         {
             var notes = _memory.Notes(obs.Window.ProcessName);

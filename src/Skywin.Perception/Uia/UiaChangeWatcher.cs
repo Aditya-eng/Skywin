@@ -62,10 +62,29 @@ public sealed class UiaChangeWatcher : IDisposable
             uia = new CUIAutomation8();
             ((IUIAutomation2)uia).TransactionTimeout = 3000;
             ((IUIAutomation2)uia).ConnectionTimeout = 2000;
-            uia.AddFocusChangedEventHandler(null, _handler);
         });
         _uia = uia!;
+
+        // Windows sometimes refuses an event registration ("Unexpected HRESULT"), e.g. while other
+        // UI Automation clients start at the same moment. Events only make settling faster, so
+        // retry briefly and otherwise carry on without them: waits fall back to their time limits.
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            try
+            {
+                Run(() => _uia.AddFocusChangedEventHandler(null, _handler));
+                FocusEvents = true;
+                break;
+            }
+            catch (System.Runtime.InteropServices.COMException)
+            {
+                Thread.Sleep(100 * (attempt + 1));
+            }
+        }
     }
+
+    /// <summary>False when Windows refused focus-change events; waits then rely on their time limits.</summary>
+    public bool FocusEvents { get; private set; }
 
     /// <summary>Raised on a UIA thread for every change. Keep handlers short.</summary>
     public event Action<UiChangeKind>? Changed;
