@@ -313,7 +313,8 @@ public sealed class SafetyController : ISafetyGate, IDisposable
 
     private static string Describe(in InputEvent e) => e.Kind switch
     {
-        InputEventKind.KeyDown => "key pressed",
+        InputEventKind.KeyDown => string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"key pressed: 0x{e.VirtualKey:X2}{(e.IsInjected ? ", sent by software" : string.Empty)}"),
         InputEventKind.MouseButtonDown => "mouse clicked",
         InputEventKind.MouseWheel => "mouse wheel",
         _ => "mouse moved",

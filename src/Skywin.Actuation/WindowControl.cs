@@ -27,13 +27,20 @@ public static class WindowControl
         var clock = Stopwatch.StartNew();
         while (clock.Elapsed < limit && (title.Length == 0 || title.StartsWith("New Tab", StringComparison.OrdinalIgnoreCase)
             || title.StartsWith("about:", StringComparison.OrdinalIgnoreCase) || title.StartsWith("Untitled", StringComparison.OrdinalIgnoreCase)
-            || title.StartsWith("http", StringComparison.OrdinalIgnoreCase)))
+            || title.StartsWith("http", StringComparison.OrdinalIgnoreCase) || LooksLikeAddress(title)))
         {
             await Task.Delay(150, ct).ConfigureAwait(false);
             title = Perception.Windows.WindowList.Title(hwnd);
         }
 
         return title;
+    }
+
+    // "youtube.com/@channel/videos - Brave": the address shown while the page loads.
+    private static bool LooksLikeAddress(string title)
+    {
+        var first = title.Split(" - ", 2)[0];
+        return !first.Contains(' ', StringComparison.Ordinal) && first.Contains('.', StringComparison.Ordinal) && (first.Contains('/', StringComparison.Ordinal) || first.EndsWith(".com", StringComparison.OrdinalIgnoreCase));
     }
 
     public static async Task<bool> FocusAsync(nint hwnd, CancellationToken ct)

@@ -94,7 +94,21 @@ if (argv.Contains("--goal"))
         Console.WriteLine($"          [review approved] {req}");
         return Task.FromResult(true);
     };
-    safety.StateChanged += (state, reason) => Console.WriteLine($"          [safety] {state}: {reason}");
+    safety.StateChanged += (state, reason) =>
+    {
+        Console.WriteLine($"          [safety] {state}: {reason}");
+        if (state == SessionState.Paused)
+        {
+            // A test run that someone interrupts should end, not sit paused until its time limit.
+            _ = Task.Delay(20000).ContinueWith(_ =>
+            {
+                if (safety.State == SessionState.Paused)
+                {
+                    safety.Stop("paused for 20 s");
+                }
+            }, TaskScheduler.Default);
+        }
+    };
     Console.WriteLine($"Goal: {goal}\nModel: {settings.Provider} / {settings.Model}\n");
     var id = safety.StartSession(goal);
     using var limit = CancellationTokenSource.CreateLinkedTokenSource(safety.SessionToken);
