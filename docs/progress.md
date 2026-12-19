@@ -2,6 +2,28 @@
 
 Handoff notes so work can stop and resume cleanly. Newest first.
 
+## 2026-12-19 · v0.2.2: the "Operation timed out" root cause, adaptive screen reads
+
+**Cause (reproduced):** not slow apps and not the model. After the agent chose a profile in Chrome's profile picker, the next screen read targeted the picker window while it was closing. UIA returned UIA_E_ELEMENTNOTAVAILABLE 0x80040201 (Windows shows it with the generic "event subscribers" text), or UIA_E_TIMEOUT 0x80131505 when the dying window hung. The v0.2.1 retry re-read the same dying window. Repro: `bench/Skywin.Bench -- --chrome-picker <chrome.exe>`: before the fix the first read after the click fails at ~0.2 s; with the fix the agent's next read returns the new Chrome window in ~0.5 s after 1 failed attempt (3/3 runs).
+
+**Measured read times** (`bench/Skywin.Bench -- --open label=cmd|args ...`: opens a new window, reads it every 0.3 s for 12 s from the moment it appears, closes it; only timings and counts are printed):
+
+| target | first read | max | elements |
+|---|---|---|---|
+| Gmail (Chrome cold start) | 119 ms | 119 ms | 44 -> 414 |
+| YouTube (Chrome cold start) | 133 ms | 133 ms | 44 -> 185 |
+| File Explorer, Home | 249 ms | 463 ms | 103 |
+| File Explorer, Downloads | 485 ms | 485 ms | 100 -> 218 |
+| Camera | 214 ms | 261 ms | 14 -> 26 (sparse: screenshots needed) |
+| Settings | 173 ms | 173 ms | 8 -> 117 |
+| Notepad | 497 ms | 497 ms | 60 |
+
+No read came near the old 5 s limit.
+
+**Fix** (`ScreenObserver.ReadTarget`): each failed read waits (200 ms doubling to 2 s) and **re-picks the target window**. Per-read limit = max(8 s, 4x the slowest read seen for that process), doubling after each failure, all within `ReadBudget` (setting `screenReadSeconds`, default 60, Settings box, 5-600). When the budget runs out: the "unreadable" view and a screenshot, as before. `UiaTreeReader.Timeout` is now settable (it also bounds actions on elements). Slow reads (>2 s or with retries) are logged as session `slow_read` and shown in the panel's activity list, and the MCP server logs them too. Test: `ScreenReadTests` (a vanished window gives the unreadable view, retries re-pick the target). 122 non-interactive tests pass. MCP registration now points at `artifacts/Skywin-0.2.2-win-x64`.
+
+Local models (user question): this PC has an i7-14700HX, 32 GB RAM and an RTX 4070 Laptop GPU with 8 GB VRAM. No Ollama or LM Studio is installed. Next step if the user installs one: run `bench/Skywin.Tasks` against it and compare with gemini-3.5-flash-lite (5/5, 5.3 s median).
+
 ## 2026-12-18 · v0.2.1: fixes from the user's test; Claude via MCP
 
 Done (121 non-interactive tests pass; `artifacts/Skywin-0.2.1-win-x64` published and both exes smoke-tested):

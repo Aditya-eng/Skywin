@@ -28,6 +28,7 @@ public sealed class ScreenObserver : IDisposable
     private readonly FormatOptions _format;
     private nint _watching;
     private bool _unreadable;
+    private readonly Dictionary<string, TimeSpan> _slowest = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Creates an observer.</summary>
     public ScreenObserver(ReaderOptions? reader = null, FormatOptions? format = null)
@@ -50,19 +51,28 @@ public sealed class ScreenObserver : IDisposable
     /// <summary>Picks the window to work on. Default: foreground, or front-most window that is not Skywin's.</summary>
     public Func<WindowInfo?> TargetSelector { get; set; } = WindowList.Target;
 
+    /// <summary>
+    /// The longest one screen read may take in total, retries included, before the agent gets a
+    /// "could not read" view and a screenshot instead. Slow apps get time; closing windows get retried.
+    /// </summary>
+    public TimeSpan ReadBudget { get; set; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>Raised after a read that took over 2 s or needed retries: process, total time, failed attempts.</summary>
+    public event Action<string, TimeSpan, int>? SlowRead;
+
     /// <summary>The most recent observation.</summary>
     public Observation? Last { get; private set; }
 
     /// <summary>Reads the target window. Returns null when no window is available.</summary>
     public Observation? Observe(bool forceFull = false)
     {
-        var target = TargetSelector();
+        var (target, snapshot) = ReadTarget();
         if (target is null)
         {
             return null;
         }
 
-        if (TryRead(target.Handle) is not { } snapshot)
+        if (snapshot is null)
         {
             // The app did not answer in time (busy browsers do this). Don't end the session:
             // hand back a near-empty view, which makes the agent take a screenshot instead.
@@ -119,22 +129,65 @@ public sealed class ScreenObserver : IDisposable
         return Last;
     }
 
-    /// <summary>Reads a window, retrying once after a short pause; null when UI Automation keeps failing.</summary>
-    private UiSnapshot? TryRead(nint hwnd)
+    /// <summary>
+    /// Picks the target window and reads it. A failed read is usually a window that is closing
+    /// (Chrome's profile picker right after a profile is chosen: UIA_E_ELEMENTNOTAVAILABLE
+    /// 0x80040201, or UIA_E_TIMEOUT 0x80131505 when it hangs while closing), so each retry picks
+    /// the target again. Slow apps get a longer limit: 8 s or 4x their slowest read so far,
+    /// doubling after each timeout, all within <see cref="ReadBudget"/>.
+    /// The snapshot is null when the budget ran out.
+    /// </summary>
+    private (WindowInfo? Target, UiSnapshot? Snapshot) ReadTarget()
     {
-        for (var attempt = 0; ; attempt++)
+        var total = System.Diagnostics.Stopwatch.StartNew();
+        var pause = TimeSpan.FromMilliseconds(200);
+        WindowInfo? target = null;
+        for (var failures = 0; ; failures++)
         {
+            target = TargetSelector();
+            if (target is null)
+            {
+                return (null, null);
+            }
+
+            var left = ReadBudget - total.Elapsed;
+            var limit = TimeSpan.FromSeconds(8);
+            lock (_slowest)
+            {
+                if (_slowest.TryGetValue(target.ProcessName, out var slow) && slow * 4 > limit)
+                {
+                    limit = slow * 4;
+                }
+            }
+
+            limit *= Math.Pow(2, Math.Min(failures, 4));
+            Reader.Timeout = limit < left ? limit : (left > TimeSpan.FromSeconds(1) ? left : TimeSpan.FromSeconds(1));
             try
             {
-                return Reader.ReadWindow(hwnd);
-            }
-            catch (System.Runtime.InteropServices.COMException) when (attempt == 0)
-            {
-                Thread.Sleep(300);
+                var one = System.Diagnostics.Stopwatch.StartNew();
+                var snapshot = Reader.ReadWindow(target.Handle);
+                lock (_slowest)
+                {
+                    _slowest[target.ProcessName] = _slowest.TryGetValue(target.ProcessName, out var s) && s > one.Elapsed ? s : one.Elapsed;
+                }
+
+                if (failures > 0 || total.Elapsed > TimeSpan.FromSeconds(2))
+                {
+                    SlowRead?.Invoke(target.ProcessName, total.Elapsed, failures);
+                }
+
+                return (target, snapshot);
             }
             catch (System.Runtime.InteropServices.COMException)
             {
-                return null; // e.g. UIA_E_TIMEOUT 0x80131505, EVENT_E_ALL_SUBSCRIBERS_FAILED 0x80040201
+                if (total.Elapsed + pause >= ReadBudget)
+                {
+                    SlowRead?.Invoke(target.ProcessName, total.Elapsed, failures + 1);
+                    return (target, null);
+                }
+
+                Thread.Sleep(pause);
+                pause = pause * 2 < TimeSpan.FromSeconds(2) ? pause * 2 : TimeSpan.FromSeconds(2);
             }
         }
     }

@@ -25,6 +25,7 @@ internal sealed class SettingsWindow : Window
     private readonly CheckBox _speak = new() { Content = "Speak replies to spoken tasks" };
     private readonly ComboBox _whisper = Combo("tiny.en", "base.en", "small.en");
     private readonly TextBox _reviewTimeout = new();
+    private readonly TextBox _screenRead = new();
     private readonly ComboBox _liveModel = new() { IsEditable = true };
     private readonly PasswordBox _geminiKey = new();
     private readonly TextBlock _geminiState = new() { FontSize = 11, Foreground = Brushes.Gray, TextWrapping = TextWrapping.Wrap };
@@ -61,6 +62,7 @@ internal sealed class SettingsWindow : Window
         _speak.IsChecked = settings.SpeakReplies;
         _whisper.SelectedItem = settings.WhisperModel;
         _reviewTimeout.Text = settings.ReviewTimeoutSeconds.ToString(CultureInfo.InvariantCulture);
+        _screenRead.Text = settings.ScreenReadSeconds.ToString(CultureInfo.InvariantCulture);
         _blocked.Text = string.Join(Environment.NewLine, settings.BlockedApps);
         _review.Text = string.Join(Environment.NewLine, settings.ReviewApps);
         foreach (var m in new[] { "gemini-3.8-live", "gemini-4-live", "gemini-3.1-flash-live-preview", "gemini-2.5-flash-native-audio-latest" })
@@ -122,6 +124,7 @@ internal sealed class SettingsWindow : Window
         panel.Children.Add(_geminiState);
         panel.Children.Add(Spaced(_echoGuard));
         Add("Seconds to wait on a review prompt before denying", _reviewTimeout);
+        Add("Longest wait for a slow app to describe its screen, in seconds (then a screenshot is used)", _screenRead);
         Add("Blocked apps (one process name per line)", _blocked);
         Add("Apps where every action needs your OK", _review);
         var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
@@ -199,6 +202,7 @@ internal sealed class SettingsWindow : Window
             Voice = _voiceOn.IsChecked == true,
             SpeakReplies = _speak.IsChecked == true,
             WhisperModel = (string)_whisper.SelectedItem,
+            ScreenReadSeconds = int.TryParse(_screenRead.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var sr) ? Math.Clamp(sr, 5, 600) : 60,
             ReviewTimeoutSeconds = int.TryParse(_reviewTimeout.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var t) ? Math.Clamp(t, 5, 300) : 30,
             BlockedApps = Lines(_blocked),
             ReviewApps = Lines(_review),

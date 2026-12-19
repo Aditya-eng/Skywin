@@ -13,8 +13,8 @@ public sealed record ReaderOptions
     /// <summary>Deepest level copied out of UIA.</summary>
     public int MaxDepth { get; init; } = 64;
 
-    /// <summary>Give up on an unresponsive app after this long.</summary>
-    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(5);
+    /// <summary>Initial limit for one UI Automation call (<see cref="UiaTreeReader.Timeout"/> can change it later).</summary>
+    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(8);
 
     /// <summary>
     /// Chromium and Electron apps build their accessibility tree only after a UIA client first
@@ -40,6 +40,7 @@ public sealed class UiaTreeReader
     private readonly ReaderOptions _options;
     private readonly object _notSupported;
     private readonly HashSet<nint> _seen = [];
+    private TimeSpan _timeout;
     private Dictionary<int, IUIAutomationElement> _live = [];
     private Dictionary<int, IUIAutomationElement> _building = [];
 
@@ -49,9 +50,7 @@ public sealed class UiaTreeReader
         _registry = registry ?? throw new ArgumentNullException(nameof(registry));
         _options = options ?? new ReaderOptions();
 
-        var ms = (uint)_options.Timeout.TotalMilliseconds;
-        ((IUIAutomation2)_uia).TransactionTimeout = ms;
-        ((IUIAutomation2)_uia).ConnectionTimeout = Math.Min(ms, 2000u);
+        Timeout = _options.Timeout;
         _notSupported = _uia.ReservedNotSupportedValue;
 
         _request = _uia.CreateCacheRequest();
@@ -64,6 +63,22 @@ public sealed class UiaTreeReader
         _request.TreeFilter = _options.SkipOffscreen
             ? _uia.CreateAndCondition(_uia.ControlViewCondition, _uia.CreatePropertyCondition(UiaPropertyIds.IsOffscreen, false))
             : _uia.ControlViewCondition;
+    }
+
+    /// <summary>
+    /// How long one UI Automation call may take before the app counts as not answering
+    /// (UIA_E_TIMEOUT). Applies to reads and to actions on elements from this reader.
+    /// </summary>
+    public TimeSpan Timeout
+    {
+        get => _timeout;
+        set
+        {
+            _timeout = value;
+            var ms = (uint)Math.Clamp(value.TotalMilliseconds, 500, int.MaxValue);
+            ((IUIAutomation2)_uia).TransactionTimeout = ms;
+            ((IUIAutomation2)_uia).ConnectionTimeout = ms;
+        }
     }
 
     /// <summary>Live UIA element for an id from the most recent snapshot.</summary>

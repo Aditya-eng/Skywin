@@ -56,6 +56,15 @@ public partial class MainWindow : Window, IAgentHost
         _settings = settings;
         InitializeComponent();
 
+        // Slow screen reads are worth knowing about while testing: which app, how long, how many retries.
+        _observer.ReadBudget = TimeSpan.FromSeconds(_settings.ScreenReadSeconds);
+        _observer.SlowRead += (process, took, failures) =>
+        {
+            var detail = string.Create(CultureInfo.InvariantCulture, $"{process}: {took.TotalSeconds:F1} s, {failures} failed attempt(s)");
+            _log.Append(ActionKind.Session, "slow_read", detail, _safety.SessionId);
+            Dispatcher.BeginInvoke(() => AddLine("slow screen read · " + detail));
+        };
+
         _safety.StateChanged += (state, reason) => Dispatcher.BeginInvoke(() => ShowState(state, reason));
         // The approval prompt appears next to the action's target, not in a separate dialog.
         _safety.ReviewHandler = (request, ct) => Dispatcher.Invoke(() =>
@@ -494,6 +503,7 @@ public partial class MainWindow : Window, IAgentHost
         {
             updated.Save(_settingsPath);
             _settings = updated;
+            _observer.ReadBudget = TimeSpan.FromSeconds(updated.ScreenReadSeconds);
             ShowMode();
             ApplyVoiceSetting();
         }

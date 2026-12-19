@@ -62,6 +62,8 @@ if (clientWindow != 0 && !hosts.Contains(Skywin.Perception.Windows.WindowList.Pr
 }
 
 observer.TargetSelector = () => Skywin.Perception.Windows.WindowList.TargetSkipping(clientWindow);
+observer.SlowRead += (process, took, failures) => log.Append(ActionKind.Session, "slow_read",
+    string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{process}: {took.TotalSeconds:F1} s, {failures} failed attempt(s)"), safety.SessionId);
 var executor = new ActionExecutor(observer, safety, new DefaultRiskPolicy(settings), log, new ExecutorOptions { PreviewDelay = TimeSpan.FromMilliseconds(150) })
 {
     MouseSpeed = settings.MouseSpeed switch { "instant" => MouseSpeed.Instant, "natural" => MouseSpeed.Natural, _ => MouseSpeed.Fast },

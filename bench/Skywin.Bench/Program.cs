@@ -3,11 +3,27 @@
 //
 //   dotnet run -c Release --project bench/Skywin.Bench            all visible windows
 //   dotnet run -c Release --project bench/Skywin.Bench -- notepad  only matching process names
+//   dotnet run -c Release --project bench/Skywin.Bench -- --open "gmail=chrome.exe|--new-window https://mail.google.com" ...
+//       opens each target in a new window, reads it from the moment it appears (as the agent
+//       would, while it is still loading) for 12 s, prints how long reads took, then closes
+//       only that window. Labels are yours; window titles and contents are never printed.
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using Skywin.Perception.Capture;
 using Skywin.Perception.Uia;
+
+if (args is ["--open", .. var targets])
+{
+    await OpenBench.RunAsync(targets, TimeSpan.FromSeconds(12));
+    return;
+}
+
+if (args is ["--chrome-picker", var chrome])
+{
+    await PickerRepro.RunAsync(chrome);
+    return;
+}
 
 var filter = args.Length > 0 ? args[0] : null;
 var registry = new ElementRegistry();
@@ -71,6 +87,158 @@ static double Median(IEnumerable<double> xs)
 }
 
 static string Trim(string s) => s.Length <= 21 ? s : s[..21];
+
+// Reproduces "launch Chrome, pick a profile, read the screen" with Skywin's own observer,
+// and prints each read's time and any UI Automation error. No names or titles are printed.
+internal static class PickerRepro
+{
+    public static async Task RunAsync(string chrome)
+    {
+        using var observer = new Skywin.Perception.ScreenObserver();
+        var before = Win.VisibleTopLevelWindows().ToHashSet();
+        using (Process.Start(new ProcessStartInfo(chrome) { UseShellExecute = true }))
+        {
+        }
+
+        await Task.Delay(3000);
+        var picker = Skywin.Perception.Windows.WindowList.Target();
+        var obs = observer.Observe(forceFull: true);
+        Console.WriteLine($"picker read: {obs?.Snapshot.Count} elements, {obs?.Snapshot.Elapsed.TotalMilliseconds:F0} ms, process {obs?.Window.ProcessName}");
+        var button = obs?.Snapshot.Root.DescendantsAndSelf().FirstOrDefault(n => n.Role == "button" && n.Name.StartsWith("Open ", StringComparison.Ordinal));
+        if (button is null)
+        {
+            Console.WriteLine("no profile button found (no picker?)");
+        }
+        else
+        {
+            var sw = Stopwatch.StartNew();
+            try
+            {
+                observer.Actions.Invoke(button.Id);
+                Console.WriteLine($"invoke returned after {sw.ElapsedMilliseconds} ms");
+            }
+            catch (COMException ex)
+            {
+                Console.WriteLine($"invoke failed after {sw.ElapsedMilliseconds} ms: 0x{ex.HResult:X8}");
+            }
+
+            // Skywin's real path: what the agent's next look returns.
+            var slow = new List<string>();
+            observer.SlowRead += (p, t, f) => slow.Add($"{p} {t.TotalMilliseconds:F0} ms after {f} failed attempt(s)");
+            var real = Stopwatch.StartNew();
+            var next = observer.Observe();
+            Console.WriteLine($"agent's next read: {(next is null ? "nothing" : next.Text.Contains("view=\"unreadable\"", StringComparison.Ordinal) ? "UNREADABLE" : $"{next.Snapshot.Count} elements")} of {(next?.Window.Handle == picker?.Handle ? "the picker" : "a new window")} in {real.ElapsedMilliseconds} ms; {(slow.Count == 0 ? "no retries" : string.Join("; ", slow))}");
+
+            var start = Stopwatch.StartNew();
+            while (start.Elapsed < TimeSpan.FromSeconds(2))
+            {
+                var target = Skywin.Perception.Windows.WindowList.Target();
+                var one = Stopwatch.StartNew();
+                string result;
+                try
+                {
+                    var snap = observer.Reader.ReadWindow(target!.Handle);
+                    result = $"{snap.Count} el";
+                }
+                catch (COMException ex)
+                {
+                    result = $"ERROR 0x{ex.HResult:X8}";
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or NullReferenceException)
+                {
+                    result = "ERROR " + ex.GetType().Name;
+                }
+
+                var which = target is null ? "none" : target.Handle == picker?.Handle ? "the picker" : before.Contains(target.Handle) ? "an older window" : "a new window";
+                Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"t={start.Elapsed.TotalSeconds,5:F1}s read {which,-15} {target?.ProcessName,-10} {one.ElapsedMilliseconds,6} ms  {result}"));
+                await Task.Delay(150);
+            }
+        }
+
+        foreach (var h in Win.VisibleTopLevelWindows().Where(h => !before.Contains(h) && Win.ProcessName(h) == "chrome"))
+        {
+            Win.Close(h);
+        }
+    }
+}
+
+internal static class OpenBench
+{
+    public static async Task RunAsync(string[] targets, TimeSpan watch)
+    {
+        // A very long limit, so we see how long reads really take instead of when they give up.
+        var reader = new UiaTreeReader(new ElementRegistry(), new ReaderOptions { Timeout = TimeSpan.FromSeconds(120) });
+        Console.WriteLine($"{"target",-16}{"process",-22}{"appear s",9}{"1st ms",9}{"1st el",8}{"max ms",9}{"p90 ms",9}{"end el",8}{"reads",7}{"errors",8}{">5s",5}");
+        foreach (var t in targets)
+        {
+            var eq = t.IndexOf('=', StringComparison.Ordinal);
+            var label = t[..eq];
+            var cmd = t[(eq + 1)..].Split('|', 2);
+            var before = Win.VisibleTopLevelWindows().ToHashSet();
+            var sw = Stopwatch.StartNew();
+            using (Process.Start(new ProcessStartInfo(cmd[0], cmd.Length > 1 ? cmd[1] : string.Empty) { UseShellExecute = true }))
+            {
+            }
+
+            nint hwnd = 0;
+            while (hwnd == 0 && sw.Elapsed < TimeSpan.FromSeconds(30))
+            {
+                await Task.Delay(100);
+                hwnd = Win.VisibleTopLevelWindows().FirstOrDefault(h => !before.Contains(h) && Win.ProcessName(h) is not null);
+            }
+
+            if (hwnd == 0)
+            {
+                Console.WriteLine($"{label,-16}no new window within 30 s");
+                continue;
+            }
+
+            var appear = sw.Elapsed.TotalSeconds;
+            var name = Win.ProcessName(hwnd) ?? "?";
+            var times = new List<double>();
+            var errors = new List<string>();
+            int first = -1, last = 0;
+            var watchSw = Stopwatch.StartNew();
+            while (watchSw.Elapsed < watch)
+            {
+                var one = Stopwatch.StartNew();
+                try
+                {
+                    var snap = reader.ReadWindow(hwnd);
+                    last = snap.Count;
+                    if (first < 0)
+                    {
+                        first = snap.Count;
+                    }
+                }
+                catch (COMException ex)
+                {
+                    errors.Add($"0x{ex.HResult:X8}");
+                }
+
+                times.Add(one.Elapsed.TotalMilliseconds);
+                await Task.Delay(300);
+            }
+
+            var sorted = times.Order().ToArray();
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"{label,-16}{(name.Length <= 21 ? name : name[..21]),-22}{appear,9:F1}{times[0],9:F0}{first,8}{sorted[^1],9:F0}{sorted[(int)(sorted.Length * 0.9)],9:F0}{last,8}{times.Count,7}{errors.Count,8}{times.Count(x => x > 5000),5}{(errors.Count > 0 ? "  " + string.Join(",", errors.Distinct()) : string.Empty)}"));
+            Win.Close(hwnd);
+            await Task.Delay(2000);
+        }
+
+        Console.WriteLine("\nappear = launch to window; 1st = first read (page still loading); max/p90 over 12 s of reads every 0.3 s; el = elements; >5s = reads that the old 5 s limit would have failed.");
+    }
+}
+
+internal static partial class Win
+{
+    public static void Close(nint hwnd) => PostMessageW(hwnd, 0x0010, 0, 0);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool PostMessageW(nint hwnd, uint msg, nint wParam, nint lParam);
+}
 
 internal static partial class Win
 {

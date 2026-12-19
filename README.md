@@ -2,7 +2,7 @@
 
 Open-source Windows agent that operates your PC in real time from voice or text: it reads the screen, clicks, types and moves between apps while you watch, and you can take over at any moment.
 
-> Status: 0.2.1, early. Tested on the dev machine with scripted models, step mode with Gemini 3.5 Flash-Lite (5/5) and live mode with Gemini Live (5/5 typed). Expect rough edges. Design and milestones: [CLAUDE.md](CLAUDE.md). Detailed progress and known limits: [docs/progress.md](docs/progress.md).
+> Status: 0.2.2, early. Tested on the dev machine with scripted models, step mode with Gemini 3.5 Flash-Lite (5/5) and live mode with Gemini Live (5/5 typed). Expect rough edges. Design and milestones: [CLAUDE.md](CLAUDE.md). Detailed progress and known limits: [docs/progress.md](docs/progress.md).
 
 ## What it does
 
@@ -60,7 +60,7 @@ dotnet run -c Release --project bench/Skywin.Tasks -- --live [--voice]      # sa
 
 ## Benchmarks (dev laptop, 2026-12-17/18)
 
-Task suite (`bench/Skywin.Tasks`), scripted "perfect" model, so this measures Skywin's own overhead (read screen, act, wait for the app to settle), not model quality: 15/15 runs succeeded, **0.33 s per turn**, median 0.45 s per task (fill a form + submit with review, pick from a list, type and save, mouse click; a task waiting on a 1.5 s download finishes 0.4 s after it completes). Screen reading: 20–300 ms per window. With a live model, **gemini-3.5-flash-lite: 5/5 succeeded, median 5.3 s per task, 2.5 s per turn**. Run it with your own model (drop `--scripted`, add `--settings path` if needed).
+Task suite (`bench/Skywin.Tasks`), scripted "perfect" model, so this measures Skywin's own overhead (read screen, act, wait for the app to settle), not model quality: 15/15 runs succeeded, **0.33 s per turn**, median 0.45 s per task (fill a form + submit with review, pick from a list, type and save, mouse click; a task waiting on a 1.5 s download finishes 0.4 s after it completes). Screen reading: 20–300 ms per window; opening Gmail or YouTube in a cold Chrome, File Explorer, Camera, Settings: first read 0.1–0.5 s while still loading. Slow or busy apps get up to 60 s per read (Settings) before Skywin falls back to a screenshot. With a live model, **gemini-3.5-flash-lite: 5/5 succeeded, median 5.3 s per task, 2.5 s per turn**. Run it with your own model (drop `--scripted`, add `--settings path` if needed).
 
 Live mode (`--live`, gemini-3.8-live, free tier): typed requests **5/5, median 1.1 s from request to done** (first action ~0.6 s after the request). Spoken requests (a Windows voice streamed as microphone audio): when the model responds it finishes 0.6–1.9 s after the sentence ends, but the model sometimes stays silent after a clear request; Skywin nudges it once after 2.5 s of silence.
 

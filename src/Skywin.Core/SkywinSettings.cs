@@ -77,6 +77,12 @@ public sealed record SkywinSettings
     /// </summary>
     public bool AutoMinimize { get; init; } = true;
 
+    /// <summary>
+    /// Longest time one screen read may take, retries included, before Skywin falls back to a
+    /// screenshot. Slow or busy apps get more time automatically up to this limit.
+    /// </summary>
+    public int ScreenReadSeconds { get; init; } = 60;
+
     /// <summary>Default file location.</summary>
     public static string DefaultPath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Skywin", "settings.json");
