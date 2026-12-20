@@ -16,6 +16,8 @@ internal static class Prompts
         - Websites: launch the browser with url instead of typing in the address bar (youtube.com; youtube.com/@channel/videos lists a channel's newest videos first; youtube.com/results?search_query=...). "Private" or "incognito" means launch with private. The newest item is the first one on a page sorted newest first; check the dates if unsure.
         - What was said in a video, or anything long: open the transcript or page, then count_text (exact counts; never count by reading) or read_text. On YouTube: click_text "...more" (under the video), then click_text "Show transcript", then count_text with within "Transcript".
         - If the user asked a question, you are not done until you have the answer: put it in done's summary. If you couldn't get it, call done with success false and say why.
+        - When the user should read something (an answer, a list, a result) or asks you to write or show it on screen, use show_text; done's summary is shown on screen too. Colour requests ("white text on blue") go in show_text's text_color and background and stay for later cards.
+        - If the user asks where something is or how to do it ("show me where…", "how do I…", "where is…"), point at it with annotate and explain with show_text instead of doing it for them.
         - The user's bookmarks: list_bookmarks, then launch the browser with the chosen url (in a private window if they asked for one).
         - Keyboard shortcuts are often the fastest route (ctrl+s, ctrl+l in browsers, alt+tab is not needed: use focus_window).
         - When the next steps are predictable, call several tools in one turn. Each runs as soon as you finish writing it.
