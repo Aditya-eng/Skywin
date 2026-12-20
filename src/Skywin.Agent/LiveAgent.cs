@@ -60,6 +60,9 @@ public sealed record LiveOptions
     /// <summary>Point and explain only.</summary>
     public bool Teaching { get; init; }
 
+    /// <summary>The user's standing preferences (Settings → Custom instructions).</summary>
+    public string? CustomInstructions { get; init; }
+
     /// <summary>Endpoint override (tests).</summary>
     public Uri? Endpoint { get; init; }
 }
@@ -223,7 +226,7 @@ public sealed class LiveAgent : IDisposable
         _executor.SessionId = sessionId;
         _observer.Reset();
         var first = await Task.Run(() => _observer.Observe(forceFull: true), ct).ConfigureAwait(false);
-        var instruction = LivePrompts.System + (_options.Teaching ? LivePrompts.Teaching : string.Empty) + StartContext(first);
+        var instruction = LivePrompts.System + (_options.Teaching ? LivePrompts.Teaching : string.Empty) + Prompts.Preferences(_options.CustomInstructions) + StartContext(first);
         var tools = LiveTools(_options.Teaching);
 
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);

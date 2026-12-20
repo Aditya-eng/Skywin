@@ -19,6 +19,9 @@ public sealed record AgentOptions
     /// <summary>Point and explain only; never act.</summary>
     public bool Teaching { get; init; }
 
+    /// <summary>The user's standing preferences (Settings → Custom instructions).</summary>
+    public string? CustomInstructions { get; init; }
+
     /// <summary>Attach a screenshot automatically when the accessibility tree is too sparse.</summary>
     public bool AutoScreenshots { get; init; } = true;
 }
@@ -111,7 +114,7 @@ public sealed class AgentRunner
         try
         {
             var tools = _options.Teaching ? ToolCatalog.All.Where(t => ToolCatalog.TeachingSafe.Contains(t.Name)).ToList() : ToolCatalog.All;
-            var session = _provider.StartSession(Prompts.System + (_options.Teaching ? Prompts.TeachingAddendum : string.Empty), tools);
+            var session = _provider.StartSession(Prompts.System + (_options.Teaching ? Prompts.TeachingAddendum : string.Empty) + Prompts.Preferences(_options.CustomInstructions), tools);
 
             var first = await Task.Run(() => _observer.Observe(forceFull: true), ct).ConfigureAwait(false);
             session.AddUser(FirstMessage(goal, first) + InjectionNote(first?.Text), Pixels(first));

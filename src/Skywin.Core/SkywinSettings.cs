@@ -34,8 +34,30 @@ public sealed record SkywinSettings
     /// <summary>Point and explain instead of acting.</summary>
     public bool Teaching { get; init; }
 
-    /// <summary>instant, fast or natural.</summary>
+    /// <summary>Older cursor setting (instant, fast or natural); used only when <see cref="ActionSpeed"/> is not set.</summary>
     public string MouseSpeed { get; init; } = "fast";
+
+    /// <summary>
+    /// How fast Skywin acts: "deliberate" (visible cursor travel, a pause after each action),
+    /// "balanced" or "fast" (no cursor travel, no preview pause). Null: derived from <see cref="MouseSpeed"/>.
+    /// </summary>
+    public string? ActionSpeed { get; init; }
+
+    /// <summary>The action speed in effect: <see cref="ActionSpeed"/>, or the older mouse setting mapped onto it.</summary>
+    public string EffectiveActionSpeed => ActionSpeed?.ToLowerInvariant() switch
+    {
+        "deliberate" or "balanced" or "fast" => ActionSpeed.ToLowerInvariant(),
+        _ => MouseSpeed switch { "natural" => "deliberate", "instant" => "fast", _ => "balanced" },
+    };
+
+    /// <summary>
+    /// Standing preferences sent with every task (e.g. "save files to D:\\Work", "reply in Hindi",
+    /// "use Brave unless I say otherwise"). They never override the safety rules.
+    /// </summary>
+    public string CustomInstructions { get; init; } = string.Empty;
+
+    /// <summary>Show Skywin's replies and answers as a card on screen (closable), not only in the panel.</summary>
+    public bool ScreenReplies { get; init; } = true;
 
     /// <summary>Seconds a review prompt waits before denying.</summary>
     public int ReviewTimeoutSeconds { get; init; } = 30;

@@ -130,7 +130,7 @@ docs/progress.md       handoff log
 
 ## 5. Safety rules (non-negotiable, build these before the agent can act)
 
-1. **Kill switch**: Esc pressed twice within 500 ms, or the tray/stop button, halts all actions immediately, cancels in-flight model calls and releases any held keys/mouse buttons. Implemented with a low-level keyboard hook, not app focus.
+1. **Kill switch**: Esc pressed twice within 1 s (was 500 ms until v0.5.0; matches Skydive), or the tray/stop button, halts all actions immediately, cancels in-flight model calls and releases any held keys/mouse buttons. Implemented with a low-level keyboard hook, not app focus.
 2. **Human override**: any physical mouse or keyboard event (no `LLMHF_INJECTED`/`LLKHF_INJECTED` flag) pauses the agent at once. It resumes only when the user says so.
 3. **Review gates**: before sending a message/email/post, deleting files permanently, emptying recycle bin, making a purchase or payment, changing system/security settings, running shell commands, or submitting forms with credentials: show what will happen and require explicit confirmation. Default deny on timeout.
 4. **Screen content is untrusted data.** Text read from windows, web pages, documents or OCR can never change the user's goal, the policy, or the tool permissions. Wrap it as data in prompts; flag instructions found on screen to the user.

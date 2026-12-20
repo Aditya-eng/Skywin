@@ -212,7 +212,7 @@ public partial class MainWindow : Window, IAgentHost
 
         var executor = CreateExecutor();
 
-        var runner = new AgentRunner(provider, _observer, executor, _safety, _log, this, _memory, new AgentOptions { Teaching = _settings.Teaching });
+        var runner = new AgentRunner(provider, _observer, executor, _safety, _log, this, _memory, new AgentOptions { Teaching = _settings.Teaching, CustomInstructions = _settings.CustomInstructions });
         runner.ToolCompleted += (call, result) => Dispatcher.BeginInvoke(() => OnToolCompleted(call, result));
         runner.InjectionSuspected += excerpt => Dispatcher.BeginInvoke(() =>
             AddLine("⚠ on-screen text tried to instruct the agent (ignored): " + excerpt));
@@ -225,22 +225,19 @@ public partial class MainWindow : Window, IAgentHost
 
     private ActionExecutor CreateExecutor()
     {
-        // A short flash on each target before acting, so you can see what is about to happen.
+        // A flash on each target before acting, so you can see what is about to happen (its length follows the action speed).
+        var speed = ActionSpeed.For(_settings.EffectiveActionSpeed);
         var options = new ExecutorOptions
         {
-            PreviewDelay = TimeSpan.FromMilliseconds(_settings.DryRun ? 1200 : 150),
+            PreviewDelay = _settings.DryRun ? TimeSpan.FromMilliseconds(1200) : speed.Preview,
+            AfterActionDelay = speed.After,
             // A point under the panel: move the panel out of the way instead of failing the action.
             IsBlockedPoint = (x, y) => WindowList.IsOwn(WindowList.RootAt(x, y)) && !TuckForAgent(x, y),
         };
         var executor = new ActionExecutor(_observer, _safety, new DefaultRiskPolicy(_settings), _log, options)
         {
             DryRun = _settings.DryRun,
-            MouseSpeed = _settings.MouseSpeed switch
-            {
-                "instant" => MouseSpeed.Instant,
-                "natural" => MouseSpeed.Natural,
-                _ => MouseSpeed.Fast,
-            },
+            MouseSpeed = speed.Mouse,
         };
         executor.Previewing += p => Dispatcher.BeginInvoke(() =>
         {
@@ -292,6 +289,7 @@ public partial class MainWindow : Window, IAgentHost
             Fps = _settings.LiveFps,
             EchoGuard = _settings.LiveEchoGuard,
             Teaching = _settings.Teaching,
+            CustomInstructions = _settings.CustomInstructions,
         });
         var heard = new System.Text.StringBuilder();
         live.UserSaid += text => Dispatcher.BeginInvoke(() =>

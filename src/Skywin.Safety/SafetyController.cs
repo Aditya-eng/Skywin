@@ -22,7 +22,7 @@ public enum SessionState
 public sealed record SafetyOptions
 {
     /// <summary>Two Esc presses within this window stop the session.</summary>
-    public TimeSpan DoubleTapWindow { get; init; } = TimeSpan.FromMilliseconds(500);
+    public TimeSpan DoubleTapWindow { get; init; } = TimeSpan.FromSeconds(1);
 
     /// <summary>Human mouse drift up to this many pixels does not pause the agent.</summary>
     public int MouseJitterPx { get; init; } = 4;

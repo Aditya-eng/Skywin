@@ -20,7 +20,9 @@ internal sealed class SettingsWindow : Window
     private readonly CheckBox _images = new() { Content = "Send screenshots when the text view is not enough" };
     private readonly CheckBox _dryRun = new() { Content = "Dry run: show what would happen, never act" };
     private readonly CheckBox _teaching = new() { Content = "Teaching mode: point and explain instead of acting" };
-    private readonly ComboBox _speed = Combo("instant", "fast", "natural");
+    private readonly ComboBox _speed = Combo("deliberate", "balanced", "fast");
+    private readonly TextBox _custom = MultiLine();
+    private readonly CheckBox _screenReplies = new() { Content = "Show replies and answers on screen (close them with ×)" };
     private readonly CheckBox _voiceOn = new() { Content = "Voice input (Ctrl+Alt+Space or the Talk button; recognised on this PC)" };
     private readonly CheckBox _speak = new() { Content = "Speak replies to spoken tasks" };
     private readonly ComboBox _whisper = Combo("tiny.en", "base.en", "small.en");
@@ -57,7 +59,10 @@ internal sealed class SettingsWindow : Window
         _images.IsChecked = settings.Images;
         _dryRun.IsChecked = settings.DryRun;
         _teaching.IsChecked = settings.Teaching;
-        _speed.SelectedItem = settings.MouseSpeed;
+        _speed.SelectedItem = settings.EffectiveActionSpeed;
+        _custom.Text = settings.CustomInstructions;
+        _custom.MinHeight = 60;
+        _screenReplies.IsChecked = settings.ScreenReplies;
         _voiceOn.IsChecked = settings.Voice;
         _speak.IsChecked = settings.SpeakReplies;
         _whisper.SelectedItem = settings.WhisperModel;
@@ -113,7 +118,9 @@ internal sealed class SettingsWindow : Window
         panel.Children.Add(Spaced(_images));
         panel.Children.Add(Spaced(_dryRun));
         panel.Children.Add(Spaced(_teaching));
-        Add("Mouse speed", _speed);
+        Add("Action speed (deliberate: easy to follow; fast: no pauses)", _speed);
+        panel.Children.Add(Spaced(_screenReplies));
+        Add("Custom instructions: preferences for every task (e.g. \"save files to Documents\\Work\", \"use Brave\")", _custom);
         panel.Children.Add(Spaced(_autoMinimize));
         panel.Children.Add(Spaced(_voiceOn));
         panel.Children.Add(Spaced(_speak));
@@ -198,7 +205,9 @@ internal sealed class SettingsWindow : Window
             Images = _images.IsChecked == true,
             DryRun = _dryRun.IsChecked == true,
             Teaching = _teaching.IsChecked == true,
-            MouseSpeed = (string)_speed.SelectedItem,
+            ActionSpeed = (string)_speed.SelectedItem,
+            CustomInstructions = _custom.Text.Trim(),
+            ScreenReplies = _screenReplies.IsChecked == true,
             Voice = _voiceOn.IsChecked == true,
             SpeakReplies = _speak.IsChecked == true,
             WhisperModel = (string)_whisper.SelectedItem,

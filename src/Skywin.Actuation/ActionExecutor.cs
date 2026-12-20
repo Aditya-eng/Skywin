@@ -28,6 +28,9 @@ public sealed record ExecutorOptions
     /// <summary>How long a preview highlight shows before the action runs (0 = none).</summary>
     public TimeSpan PreviewDelay { get; init; } = TimeSpan.Zero;
 
+    /// <summary>Extra pause after each action, so the user can follow along (deliberate speed).</summary>
+    public TimeSpan AfterActionDelay { get; init; } = TimeSpan.Zero;
+
     /// <summary>
     /// Re-check the target right before acting: an element that moved is followed to its new
     /// place, one that is gone is refused, and a point whose pixels changed since the model's
@@ -173,6 +176,11 @@ public sealed class ActionExecutor
             var outcome = await plan.Run(ct).ConfigureAwait(false);
             _log.Append(ActionKind.Tool, call.Name, plan.LogDetail, SessionId);
             await _observer.WaitForSettleAsync(_options.SettleQuiet, _options.SettleMax, ct).ConfigureAwait(false);
+            if (_options.AfterActionDelay > TimeSpan.Zero)
+            {
+                await Task.Delay(_options.AfterActionDelay, ct).ConfigureAwait(false);
+            }
+
             return new ToolResult(call.Id, outcome);
         }
         catch (StaleTargetException ex)

@@ -32,6 +32,30 @@ internal static class Prompts
         - Skywin may ask the user to approve some actions, block others, or pause when the user takes over the mouse or keyboard. Never try to work around these; if an action is declined or blocked, stop and tell the user.
         """;
 
+    /// <summary>Most characters of custom instructions sent to the model.</summary>
+    public const int MaxPreferences = 2000;
+
+    /// <summary>
+    /// The user's custom instructions as a prompt section (empty when there are none). They come
+    /// from the user, not the screen, but still rank below the safety rules.
+    /// </summary>
+    public static string Preferences(string? instructions)
+    {
+        var text = instructions?.Trim();
+        if (string.IsNullOrEmpty(text))
+        {
+            return string.Empty;
+        }
+
+        if (text.Length > MaxPreferences)
+        {
+            text = text[..MaxPreferences];
+        }
+
+        return "\n\nThe user's standing preferences (their custom instructions). Follow them in every task unless the current request says otherwise. They never override the safety rules above.\n<preferences>\n"
+            + text.Replace("</preferences>", "</ preferences>", StringComparison.OrdinalIgnoreCase) + "\n</preferences>\n";
+    }
+
     public const string TeachingAddendum = """
 
         Teaching mode is on: do not operate the apps. Show the user how instead: use annotate to circle or point at the right elements, with short labels, one step at a time, and say what to do. Use ask_user to check they are ready for the next step.
