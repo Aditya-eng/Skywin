@@ -2,7 +2,7 @@
 
 Open-source Windows agent that operates your PC in real time from voice or text: it reads the screen, clicks, types and moves between apps while you watch, and you can take over at any moment.
 
-> Status: 0.4.0, early. Tested on the dev machine with scripted models, step mode with Gemini 3.5 Flash-Lite (5/5) and live mode with Gemini Live (5/5 typed). Expect rough edges. Design and milestones: [CLAUDE.md](CLAUDE.md). Detailed progress and known limits: [docs/progress.md](docs/progress.md).
+> Status: 0.5.0, early. Tested on the dev machine with scripted models, step mode with Gemini 3.5 Flash-Lite (5/5) and live mode with Gemini Live (5/5 typed). Expect rough edges. Design and milestones: [CLAUDE.md](CLAUDE.md). Detailed progress and known limits: [docs/progress.md](docs/progress.md).
 
 ## What it does
 
@@ -16,14 +16,20 @@ Open-source Windows agent that operates your PC in real time from voice or text:
 - **Acts directly**: presses buttons, sets fields, ticks boxes and picks list items through UI Automation, falls back to real mouse and keyboard input when needed. Each tool call runs as soon as the model finishes writing it; after acting it sends back only what changed.
 - **Stays out of the way**: the panel minimises when you switch to another window, and when it sits over something Skywin needs to click (turn off in Settings).
 - **Shows you what it does**: a banner and screen frame while it is in control, a ring around the cursor, a flash on each target just before acting. **Dry run** shows what it would do without doing it. **Teaching mode** circles and labels things and explains instead of acting.
-- **Mid-task changes**: type in the "Tell" box or speak to change the task while it runs.
-- **Draws to explain**: circles, boxes, highlights, arrows between two things, lines, numbered steps and labels in several colours (teaching mode, "show me where").
+- **Mid-task changes**: type in the "Tell" box or speak to change the task while it runs. In live mode, **🔇 Mute mic** (or Ctrl+Alt+Space) stops listening so you can type instead.
+- **Answers on screen**: replies and answers appear in a card on top of everything, which you can select, copy and close with ×. Ask for colours ("white text on navy") and they stay for later cards. The model can also put a note next to a button, or a list in the middle of the screen (`show_text`).
+- **On-screen controls**: a small bar under the banner has Pause/Resume and Stop, so you don't need the panel. While Skywin works, clicks pass through the bar; move the mouse and Skywin pauses, and the buttons become clickable.
+- **Ctrl+Alt+Enter** opens the panel with the cursor in the task box (or, during a task, in the Tell box).
+- **Custom instructions** (Settings): standing preferences sent with every task, e.g. "save files to Documents\Work" or "use Brave unless I say otherwise". They never override the safety rules.
+- **Action speed** (Settings): *deliberate* (visible cursor travel, a pause after each step, easy to follow), *balanced* or *fast*.
+- **Live-mode reminders**: live mode keeps listening and using your Gemini quota, so every 15 minutes Skywin shows how long it has been on.
+- **Draws to explain**: circles, boxes, highlights, arrows between two things, lines, numbered steps and labels in several colours. In teaching mode, or whenever you ask "show me where…" or "how do I…", it points things out instead of doing them.
 - **MCP server** (`Skywin.Mcp.exe`): lets Claude Code, Codex or any MCP client operate Windows through Skywin's screen reading, actions and safety layer: `claude mcp add skywin -- "C:\path\to\Skywin.Mcp.exe"`. You approve the client on screen first, and again after taking over or stopping. This is also how to use **Claude through your Claude Code plan** (no API key): ask Claude Code "use skywin to …". It works on the window behind the terminal.
 - **Remembers apps**: short notes per app ("Export is under File › Save a copy") kept on your PC.
 
 ## Safety
 
-- **Esc Esc** stops everything instantly; held keys and buttons are released.
+- **Esc Esc** (twice within a second) stops everything instantly, as does **Stop** on the on-screen bar; held keys and buttons are released.
 - **Move the mouse or press a key** and the agent pauses; press Resume to hand control back.
 - **Asks first** before anything that looks like sending, posting, submitting, deleting, paying, buying, uninstalling, Shift+Delete, typing into a password field, opening system tools, shells, scripts or installers. The prompt appears right next to the thing it would click, with the target outlined, and shows exactly what will happen; no answer within 30 s means no.
 - **Checks the target is still there** just before acting: if an element moved it follows it, if it is gone, or the pixels under a coordinate click changed since the model looked, the action is refused and the model looks again.

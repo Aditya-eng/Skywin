@@ -2,7 +2,7 @@
 
 Handoff notes so work can stop and resume cleanly. Newest first.
 
-## 2026-12-20 · in progress: Skydive core-feature parity (v0.5.0)
+## 2026-12-20 · v0.5.0: Skydive core-feature parity
 
 Research (2026-12-20): openai.com/index/meet-skydive, MacStories, VentureBeat, DataCamp, developersdigest. Skydive's core features, with Skywin's status:
 
@@ -22,7 +22,24 @@ Research (2026-12-20): openai.com/index/meet-skydive, MacStories, VentureBeat, D
 | Usage notices, reminders on long sessions | none | **live mode reminder every 15 min on screen** |
 | No screen/audio stored | local log only | have |
 
-Next step if interrupted: implement the bold items in that order, each with tests; then docs, version 0.5.0, publish, push.
+All the bold items are done (tool schema change: new `show_text` tool; `clear_annotations` also removes on-screen text):
+- **On-screen text** (`Skywin.Overlay/ScreenCards.cs`): `TextCard` is a no-activate, topmost window excluded from capture. It holds selectable text and a × button, and sits at top, center, bottom, corner, or next to an element (`ConfirmPrompt.Place`). One card at a time.
+  - `CardColors` parses names and #hex and picks readable text for a background.
+  - The panel shows `Say` replies and done summaries as a card (Settings → Show replies on screen). It remembers requested colours until restart.
+  - If the agent is about to click where a card is, the card closes instead of the click failing (`HideCardForAgent`).
+  - The MCP server shows cards too.
+- **Control bar** (`ControlPill`): top center under the banner, with Pause/Resume and Stop. It has WS_EX_TRANSPARENT while Skywin acts, so agent clicks pass through and the agent can never press it. A physical mouse move pauses the session, which makes the bar clickable.
+- **Ctrl+Alt+Enter** (`PanelHotkey`): shows the panel and focuses the task box, or the Tell box during a task.
+- **Custom instructions**: `SkywinSettings.CustomInstructions`, sent as a `<preferences>` section after the safety rules (`Prompts.Preferences`, at most 2000 characters, the closing tag escaped) in step and live mode.
+- **Action speed**: `SkywinSettings.ActionSpeed` (deliberate/balanced/fast; the older `MouseSpeed` maps onto it) → `ActionSpeed` (cursor travel, preview flash, pause after each action via `ExecutorOptions.AfterActionDelay`). Used by the panel and the MCP server.
+- **Live mode**: `LiveAgent.MicMuted`; the mic button and Ctrl+Alt+Space toggle it during a live session. The bar shows "Live · N min". Every 15 minutes a corner card reminds that live mode is still listening.
+- **Kill switch**: Esc twice within 1 s (was 500 ms).
+- **Prompts**: show_text for anything the user should read; "show me where / how do I" points with annotate instead of acting, even outside teaching mode.
+
+Verified: 208 non-interactive tests (35 new). The card and bar were rendered off screen and checked by eye (`ScreenCardRenderTests` writes PNGs to `%TEMP%\skywin-preview`).
+Not yet verified on a real desktop: the bar's click-through switching and the × button with real mouse input. Run on desktop 2 when the user is away: start a task, move the mouse, press Resume and Stop on the bar; ask "show me the answer on screen in white on blue".
+
+Not matched on purpose: model speed tiers and usage quotas (bring-your-own model); OpenAI's server-side safety probes (Skywin uses local rule-based gates instead).
 
 ## 2026-12-20 · v0.4.0: both test goals pass end to end (Gemini Flash-Lite, Brave, virtual desktop 2)
 
