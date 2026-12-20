@@ -35,7 +35,7 @@ Skywin is a desktop agent for Windows 10 and 11. Tell it what you want ("open my
 
 No account, no subscription, no telemetry. It is set up for **Google Gemini out of the box**: paste a free key and go. You can switch to your own Claude or OpenAI key, or to a local model through Ollama or LM Studio, in which case nothing leaves your PC.
 
-> **Status: 0.5.3, early.** It works daily on the developer's machine and is tested end to end with real models (see [Benchmarks](#benchmarks)). Expect rough edges and please [report them](https://github.com/Aditya-eng/Skywin/issues).
+> **Status: 0.5.4, early.** It works daily on the developer's machine and is tested end to end with real models (see [Benchmarks](#benchmarks)). Expect rough edges and please [report them](https://github.com/Aditya-eng/Skywin/issues).
 
 ## Contents
 
@@ -45,7 +45,7 @@ No account, no subscription, no telemetry. It is set up for **Google Gemini out 
 
 | Platform | Download | Notes |
 | --- | --- | --- |
-| Windows 10 / 11 (x64) | [**Skywin-0.5.3-win-x64.zip**](https://github.com/Aditya-eng/Skywin/releases/download/v0.5.3/Skywin-0.5.3-win-x64.zip) | Portable and self-contained: no installer, no .NET needed (~100 MB) |
+| Windows 10 / 11 (x64) | [**Skywin-0.5.4-win-x64.zip**](https://github.com/Aditya-eng/Skywin/releases/download/v0.5.4/Skywin-0.5.4-win-x64.zip) | Portable and self-contained: no installer, no .NET needed (~100 MB) |
 | All versions | [Releases page](https://github.com/Aditya-eng/Skywin/releases) | Each release lists its changes and the zip's SHA-256 |
 | From source | [Build from source](#build-from-source) | .NET 10 SDK |
 
@@ -102,6 +102,7 @@ API keys are stored in Windows Credential Manager (encrypted with your Windows l
 - **Teaching mode**, or just asking "show me where…" / "how do I…": it points things out and explains instead of doing them.
 - **Dry run**: shows what it would do without doing it.
 - **Always visible**: a banner and screen frame while it is in control, a ring around the cursor, and a flash on each target just before acting.
+- **Record demos**: the overlay is hidden from screen recordings by default. Turn on "Show overlay in screen recordings" (tray menu or Settings) and OBS, Xbox Game Bar and Snipping Tool capture it. Skywin's own screenshots still leave it out, so the model never reads its own banner or cards.
 
 ### You're in charge
 - **Move the mouse or press a key** and Skywin pauses instantly. **Esc twice** (within a second) stops everything and releases any held keys and buttons.
@@ -284,6 +285,12 @@ Run them yourself with any model: `bench/Skywin.Tasks`, `bench/Skywin.Bench`.
 - [ ] More languages for push-to-talk
 
 ## FAQ
+
+<details>
+<summary><b>Why doesn't OBS show Skywin's overlay?</b></summary>
+
+Skywin hides its overlay, cards and control bar from every screen capture by default, so its own screenshots never contain them. To record a demo, right-click the tray icon and tick **Show overlay in screen recordings** (also in Settings). Skywin still leaves the overlay out of its own captures. To do that it hides the overlay for a frame or two during each one, which may show as a brief flicker in your video. In live mode, the video sent to Gemini includes the overlay while this option is on.
+</details>
 
 <details>
 <summary><b>Is Skywin really free?</b></summary>

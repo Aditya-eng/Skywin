@@ -2,6 +2,10 @@
 
 All notable changes to Skywin. Dates are when the version was finished. The detailed development log is in [docs/progress.md](docs/progress.md).
 
+## 0.5.4 (2026-12-21)
+
+- **Show the overlay in screen recordings.** New option, in the tray menu and in Settings: "Show overlay in screen recordings". It lets OBS, Xbox Game Bar and Snipping Tool capture Skywin's banner, screen frame, cursor ring, drawings, cards, control bar and confirm prompts. It is off by default, and then they stay hidden from every capture as before. Skywin's own screenshots and on-screen text reading still leave the overlay out: it is hidden for the moment of each capture, a frame or two.
+
 ## 0.5.3 (2026-12-20)
 
 - **Skywin no longer talks.** Replies and answers are shown as text (on screen and in the panel), in step mode and in live mode. Turn on Settings → "Speak replies out loud" to hear them again.

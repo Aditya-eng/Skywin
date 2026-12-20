@@ -2,6 +2,14 @@
 
 Handoff notes so work can stop and resume cleanly. Newest first.
 
+## 2026-12-21 · v0.5.4: overlay in screen recordings (option)
+
+The user recorded a demo in OBS and the overlay was missing. That is by design: every Skywin window had `WDA_EXCLUDEFROMCAPTURE`, so the agent's own BitBlt screenshots and OCR never contain it.
+- `Skywin.Overlay/OverlayCapture`: one switch, `Recordable` (setting `RecordOverlay`, default off; tray item "Show overlay in screen recordings"). It covers the overlay windows, cards and control bar (`FloatingWindow`), and confirm prompts. Windows register with `Track` and get `WDA_NONE` while recordable.
+- `HideForOwnCapture()` switches them back to excluded, calls `DwmFlush`, and restores them when disposed. It is reference-counted and runs on each window's dispatcher with a 500 ms limit.
+- `ScreenCapture.HideOwnWindows` is the hook the app sets. `Capture(rect)` hides Skywin's windows by default. Live-mode frames pass `includeOwnWindows: true`, because hiding at 1 fps would flicker in the recording, so Gemini Live sees the overlay while the option is on. `Frame.IncludesOwnWindows` makes `CheckPixelsFresh` capture the same way as its reference frame.
+- Verified on desktop 2 with `OverlayDesktopTests.Recordings_can_show_the_overlay_while_Skywins_own_captures_leave_it_out`. With the option off, a recorder-style capture sees 0 overlay pixels. With it on, it sees the overlay; Skywin's own capture taken in between sees 0, and the overlay is back right after. 266 headless tests pass.
+
 ## 2026-12-20 · v0.5.3: quiet by default, plan in the background
 
 The user asked that Skywin not speak, only show text, and that the plan card be hidden ("just execute, plan goes on in the background").
