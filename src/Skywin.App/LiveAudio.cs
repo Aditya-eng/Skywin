@@ -15,9 +15,18 @@ internal sealed class LiveAudio : ILiveAudio
 
     public TimeSpan PlaybackBuffered => _player.Buffered;
 
+    /// <summary>Replies are not played (Settings → Speak replies off): the text is shown instead.</summary>
+    public bool Muted { get; init; }
+
     public void Start() => _mic.StartCapture();
 
-    public void Play(byte[] pcm24k) => _player.Enqueue(pcm24k);
+    public void Play(byte[] pcm24k)
+    {
+        if (!Muted)
+        {
+            _player.Enqueue(pcm24k);
+        }
+    }
 
     public void ClearPlayback() => _player.Clear();
 

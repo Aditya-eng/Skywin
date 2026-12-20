@@ -46,6 +46,7 @@ public partial class MainWindow : Window, IAgentHost
     private string? _cardText;
     private string? _planStatus;
     private TaskPlan? _shownPlan;
+    private readonly System.Text.StringBuilder _liveReply = new();
     private string? _cardBackground;
     private bool _spokenSession;
     private readonly string _settingsPath;
@@ -165,6 +166,24 @@ public partial class MainWindow : Window, IAgentHost
     {
         ModelText.Text += delta;
         ModelScroll.ScrollToEnd();
+
+        // Live mode with spoken replies off: what Gemini says is shown on screen instead, one card per reply.
+        if (_live is not null && !_settings.SpeakReplies)
+        {
+            if (delta == "\n")
+            {
+                var reply = _liveReply.ToString().Trim();
+                _liveReply.Clear();
+                if (reply.Length > 0 && _settings.ScreenReplies)
+                {
+                    ShowCard(new ScreenText(reply));
+                }
+            }
+            else
+            {
+                _liveReply.Append(delta);
+            }
+        }
     });
 
     /// <inheritdoc />
@@ -237,9 +256,10 @@ public partial class MainWindow : Window, IAgentHost
         AddLine(fresh ? plan.ForUser() : "→ " + plan.Status(200));
         ShowPillState();
 
-        // The plan sits in the corner while the agent works (plain colours: it isn't an answer);
-        // the agent's own cards and the final answer replace it.
-        if (_settings.ScreenReplies && _overlay is not null)
+        // With Show plan on, the plan sits in the corner while the agent works (plain colours: it
+        // isn't an answer); the agent's own cards and the final answer replace it. Off: the plan
+        // works in the background and is only listed in the panel.
+        if (_settings.ShowPlan && _settings.ScreenReplies && _overlay is not null)
         {
             _card.Show(plan.ForUser(), CardColors.Resolve(null, null), CardPosition.Corner, null);
         }
@@ -371,7 +391,7 @@ public partial class MainWindow : Window, IAgentHost
         LiveAudio? audio = null;
         try
         {
-            audio = new LiveAudio();
+            audio = new LiveAudio { Muted = !_settings.SpeakReplies };
         }
         catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException or System.IO.IOException)
         {
@@ -409,6 +429,7 @@ public partial class MainWindow : Window, IAgentHost
             heard.Clear();
             OnToolCompleted(call, result);
         });
+        _liveReply.Clear();
         _live = live;
         _liveStarted = DateTime.UtcNow;
         _liveReminders = 0;
@@ -799,7 +820,7 @@ public partial class MainWindow : Window, IAgentHost
         var paused = state == SessionState.Paused;
         var status = paused ? "Paused · you have control"
             : _live is { } live ? $"Live · {LiveMinutes()} min{(live.MicMuted ? " · mic muted" : string.Empty)}"
-            : (_settings.Teaching ? "Showing you" : "Working") + (_runner is not null && _planStatus is not null ? " · " + _planStatus : string.Empty);
+            : (_settings.Teaching ? "Showing you" : "Working") + (_settings.ShowPlan && _runner is not null && _planStatus is not null ? " · " + _planStatus : string.Empty);
         _pill.Show(status, paused, paused ? Color.FromRgb(0xEF, 0x6C, 0x00) : Color.FromRgb(0x2E, 0x7D, 0x32));
     }
 

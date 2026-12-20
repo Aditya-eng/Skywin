@@ -65,6 +65,9 @@ public sealed record SkywinSettings
     /// <summary>Make a short step-by-step plan before acting (one extra model call) and keep the agent on it.</summary>
     public bool PlanFirst { get; init; } = true;
 
+    /// <summary>Show the plan on screen (a corner card, and the current step on the control bar). Off: it works in the background and is listed in the panel only.</summary>
+    public bool ShowPlan { get; init; }
+
     /// <summary>Seconds a review prompt waits before denying.</summary>
     public int ReviewTimeoutSeconds { get; init; } = 30;
 
@@ -81,8 +84,11 @@ public sealed record SkywinSettings
     /// <summary>Voice input on (Ctrl+Alt+Space and the mic button). The mic opens only when you press one.</summary>
     public bool Voice { get; init; } = true;
 
-    /// <summary>Speak the agent's replies when the task was started by voice.</summary>
-    public bool SpeakReplies { get; init; } = true;
+    /// <summary>
+    /// Speak replies out loud: step-mode tasks started by voice, and Gemini's voice in live mode.
+    /// Off (the default): replies are only shown as text.
+    /// </summary>
+    public bool SpeakReplies { get; init; }
 
     /// <summary>Whisper model for local speech-to-text: tiny.en, base.en, small.en.</summary>
     public string WhisperModel { get; init; } = "base.en";

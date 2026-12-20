@@ -199,6 +199,9 @@ public class CustomInstructionTests
         var s = new SkywinSettings();
         Assert.Equal(string.Empty, s.CustomInstructions);
         Assert.True(s.ScreenReplies);
+        Assert.False(s.SpeakReplies); // replies are shown, not spoken, unless turned on
+        Assert.True(s.PlanFirst);
+        Assert.False(s.ShowPlan); // the plan works in the background
     }
 
     [Fact]
@@ -207,11 +210,13 @@ public class CustomInstructionTests
         var path = Path.Combine(Path.GetTempPath(), "skywin-settings-" + Guid.NewGuid().ToString("N") + ".json");
         try
         {
-            new SkywinSettings { CustomInstructions = "Reply in Hindi.", ActionSpeed = "deliberate", ScreenReplies = false }.Save(path);
+            new SkywinSettings { CustomInstructions = "Reply in Hindi.", ActionSpeed = "deliberate", ScreenReplies = false, SpeakReplies = true, ShowPlan = true }.Save(path);
             var loaded = SkywinSettings.Load(path);
             Assert.Equal("Reply in Hindi.", loaded.CustomInstructions);
             Assert.Equal("deliberate", loaded.EffectiveActionSpeed);
             Assert.False(loaded.ScreenReplies);
+            Assert.True(loaded.SpeakReplies);
+            Assert.True(loaded.ShowPlan);
         }
         finally
         {
