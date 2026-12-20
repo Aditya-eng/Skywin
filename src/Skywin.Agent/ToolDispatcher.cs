@@ -322,7 +322,9 @@ public sealed class ToolDispatcher
             candidates = (await _search.FindAsync(text, ct: ct).ConfigureAwait(false)).Where(m => m.TextScore >= 60).ToList();
         }
 
-        if (candidates.Count == 0)
+        // Nothing, or only the words inside longer labels (Brave's "Control your music, videos, and
+        // more" for "...more"): the page may still be loading. Look once more after a moment.
+        if (candidates.Count == 0 || candidates.All(m => TextMatcher.IsFragment(text, m.Text)))
         {
             // A page that is still loading: look once more after a moment, as a person would.
             await Task.Delay(1500, ct).ConfigureAwait(false);
@@ -337,6 +339,12 @@ public sealed class ToolDispatcher
         if (candidates.Count == 0)
         {
             return Error(call, $"\"{text}\" is not visible anywhere on screen, and not further down the current window either (every window, the pixels and the whole page were checked). It may still be loading or be worded differently: wait, read_text, or look.");
+        }
+
+        if (near is null && candidates.All(m => TextMatcher.IsFragment(text, m.Text)))
+        {
+            var seen = candidates[0];
+            return Error(call, $"\"{text}\" only appears inside longer labels (like {seen.Role} \"{Short(seen.Text)}\" in {seen.App}), so nothing was clicked. If the page is still loading, wait and try again; otherwise use the exact words shown, or the #id.");
         }
 
         if (near is not null)
@@ -389,6 +397,20 @@ public sealed class ToolDispatcher
         }
 
         var hit = Hit(best);
+        if (hit is null && !best.FromOcr && ClickableRoles.Contains(best.Role))
+        {
+            // The page moved between finding it and clicking (still scrolling or loading): find it again.
+            await Task.Delay(600, ct).ConfigureAwait(false);
+            var again = (await _search.FindAsync(text, ct: ct).ConfigureAwait(false)).Where(m => m.TextScore >= best.TextScore && m.Window == best.Window).ToList();
+            view = await Task.Run(() => _observer.Observe(forceFull: true), ct).ConfigureAwait(false);
+            if (again.Count == 0 || Hit(again[0]) is not { } moved)
+            {
+                return Error(call, $"\"{best.Text}\" moved while Skywin was about to click it (the page is still scrolling or loading), so nothing was clicked. Try again.");
+            }
+
+            (best, hit) = (again[0], moved);
+        }
+
         var input = new Dictionary<string, object>();
         if (hit is not null)
         {
@@ -550,20 +572,30 @@ public sealed class ToolDispatcher
             {
                 return same;
             }
+
+            // The page moved (scrolling, a late banner): the same element by role and name, nearest
+            // its old place. Never whatever now sits under the old spot.
+            var name = TextMatcher.Normalize(match.Text);
+            return root.DescendantsAndSelf()
+                .Where(n => n.Role == match.Role && !n.Bounds.IsEmpty && !n.State.HasFlag(UiState.Disabled) && TextMatcher.Normalize(n.Name) == name)
+                .OrderBy(n => Distance(n.Bounds, match.Bounds))
+                .FirstOrDefault()
+                ?? ClickableAt(root, match.Bounds, match.Text, namedOnly: true);
         }
 
         return ClickableAt(root, match.Bounds, match.Text);
     }
 
-    /// <summary>The clickable element under the centre of a match: one named like the text if any, else the smallest.</summary>
-    internal static UiNode? ClickableAt(UiNode root, PixelRect match, string? text = null)
+    /// <summary>The clickable element under the centre of a match: one named like the text if any, else (unless namedOnly) the smallest.</summary>
+    internal static UiNode? ClickableAt(UiNode root, PixelRect match, string? text = null, bool namedOnly = false)
     {
         var (x, y) = match.Center;
         var under = root.DescendantsAndSelf()
             .Where(n => ClickableRoles.Contains(n.Role) && !n.Bounds.IsEmpty && ScreenSearch.Inside(n.Bounds, x, y) && !n.State.HasFlag(UiState.Disabled))
             .OrderBy(n => (long)n.Bounds.Width * n.Bounds.Height)
             .ToList();
-        return (text is null ? null : under.FirstOrDefault(n => TextMatcher.Score(text, n.Name) >= 60)) ?? under.FirstOrDefault();
+        var named = text is null ? null : under.FirstOrDefault(n => TextMatcher.Score(text, n.Name) >= 60);
+        return named ?? (namedOnly ? null : under.FirstOrDefault());
     }
 
     private static double Distance(PixelRect a, PixelRect b) =>

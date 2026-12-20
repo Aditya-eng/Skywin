@@ -13,6 +13,18 @@ namespace Skywin.Tests;
 public class TextMatcherTests
 {
     [Theory]
+    [InlineData("...more", "Control your music, videos, and more", true)]
+    [InlineData("tech", "a tech obsessed kid making videos", true)]
+    [InlineData("...more", "more ", false)]
+    [InlineData("...more", "...more", false)]
+    [InlineData("SAM WORK", "SAM WORK samlee1990@example.com work profile", false)]
+    [InlineData("Save", "Save as", false)]
+    [InlineData("Show transcript", "Show transcript", false)]
+    [InlineData("Open the settings page now", "Open the settings page now please", false)]
+    public void A_short_query_inside_a_long_label_is_only_a_fragment(string query, string label, bool fragment) =>
+        Assert.Equal(fragment, TextMatcher.IsFragment(query, label));
+
+    [Theory]
     [InlineData("SAM WORK", "SAM WORK", 100)]
     [InlineData("sam work", "SAM-WORK", 100)]
     [InlineData("SAM WORK", "SAM WORK profile", 90)]
@@ -321,6 +333,20 @@ public class ClickTargetTests
 
         var label = new TextMatch("Search", "text", new PixelRect(960, 110, 40, 40), 1, "brave", 100, 100, FromOcr: true);
         Assert.Equal(2, ToolDispatcher.Target(root, label)!.Id); // the clickable carrying the words beats the smaller one
+    }
+    [Fact]
+    public void A_button_that_moved_is_found_again_by_name_never_swapped_for_what_is_under_its_old_spot()
+    {
+        // "Show transcript" was found at y=1082; the page then scrolled and a view count sits there now.
+        var views = new UiNode(5, "listitem", "Views4,037,804", null, null, new PixelRect(300, 1060, 200, 40), UiState.None, []);
+        var moved = new UiNode(6, "button", "Show transcript", null, null, new PixelRect(120, 640, 180, 40), UiState.None, []);
+        var root = new UiNode(1, "window", "Brave", null, null, new PixelRect(0, 0, 2000, 1500), UiState.None, [views, moved]);
+        var found = new TextMatch("Show transcript", "button", new PixelRect(120, 1062, 180, 40), 1, "brave", 120, 100, FromOcr: false);
+
+        Assert.Equal(6, ToolDispatcher.Target(root, found)!.Id);
+
+        var gone = new UiNode(1, "window", "Brave", null, null, new PixelRect(0, 0, 2000, 1500), UiState.None, [views]);
+        Assert.Null(ToolDispatcher.Target(gone, found with { Bounds = new PixelRect(300, 1062, 180, 40) }));
     }
 }
 

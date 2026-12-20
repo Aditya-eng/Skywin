@@ -77,10 +77,13 @@ if (argv.Contains("--goal"))
 {
     var goal = File.ReadAllText(Opt("--goal")!).Trim();
     using var observer = new ScreenObserver();
-    var executor = new ActionExecutor(observer, safety, new DefaultRiskPolicy(settings), log);
+    // Same pacing as the app (Settings → Action speed).
+    var speed = ActionSpeed.For(settings.EffectiveActionSpeed);
+    var executor = new ActionExecutor(observer, safety, new DefaultRiskPolicy(settings), log, new ExecutorOptions { PreviewDelay = speed.Preview, AfterActionDelay = speed.After }) { MouseSpeed = speed.Mouse };
     var host = new PrintingHost(Opt("--answer"));
     var runner = new AgentRunner(ProviderFactory.Create(settings), observer, executor, safety, log, host,
-        new AppMemory(Path.Combine(Path.GetTempPath(), "skywin-bench-memory")), new AgentOptions { MaxTurns = int.TryParse(Opt("--turns"), out var t) ? t : 40 });
+        new AppMemory(Path.Combine(Path.GetTempPath(), "skywin-bench-memory")),
+        new AgentOptions { MaxTurns = int.TryParse(Opt("--turns"), out var t) ? t : 40, PlanFirst = settings.PlanFirst && !argv.Contains("--no-plan"), CustomInstructions = settings.CustomInstructions });
     var step = 0;
     var clock = Stopwatch.StartNew();
     runner.ToolCompleted += (call, result) =>
@@ -109,6 +112,7 @@ if (argv.Contains("--goal"))
             }, TaskScheduler.Default);
         }
     };
+    Skywin.Providers.RateLimit.Waiting = d => Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"          [rate limit] waiting {d.TotalSeconds:F0} s"));
     Console.WriteLine($"Goal: {goal}\nModel: {settings.Provider} / {settings.Model}\n");
     var id = safety.StartSession(goal);
     using var limit = CancellationTokenSource.CreateLinkedTokenSource(safety.SessionToken);
@@ -339,6 +343,18 @@ internal sealed class PrintingHost(string? answer) : IAgentHost
 
     public void Annotate(Annotation annotation)
     {
+    }
+
+    public void PlanChanged(TaskPlan plan)
+    {
+        Flush();
+        Console.WriteLine("          [plan] " + plan.ForUser().ReplaceLineEndings("\n                 "));
+    }
+
+    public void ShowText(ScreenText text)
+    {
+        Flush();
+        Console.WriteLine($"          [card {text.TextColor ?? "default"} on {text.Background ?? "default"}] {text.Text}");
     }
 
     public void ClearAnnotations()

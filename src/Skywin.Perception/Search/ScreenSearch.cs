@@ -45,6 +45,9 @@ public sealed class ScreenSearch
     /// </summary>
     public Func<nint> Front { get; init; } = UiaTreeReader.ForegroundWindow;
 
+    /// <summary>Text score of a short query found only inside a longer label (<see cref="TextMatcher.IsFragment"/>).</summary>
+    public const int FragmentScore = 65;
+
     /// <summary>How many windows, front to back, to search.</summary>
     public int MaxWindows { get; init; } = 8;
 
@@ -105,6 +108,11 @@ public sealed class ScreenSearch
                 }
 
                 var text = byName >= byValue ? n.Name : n.Value!;
+                if (textScore < 100 && TextMatcher.IsFragment(query, text))
+                {
+                    textScore = Math.Min(textScore, FragmentScore); // a word inside a longer label: a weak match
+                }
+
                 var score = textScore;
                 if (Clickable.Contains(n.Role))
                 {

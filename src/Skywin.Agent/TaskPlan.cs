@@ -146,6 +146,11 @@ public sealed partial class TaskPlan
         foreach (var s in steps)
         {
             var step = (s ?? string.Empty).Replace("**", string.Empty, StringComparison.Ordinal).Trim();
+            if (NumberedLine().Match(step) is { Success: true } numbered)
+            {
+                step = numbered.Groups["text"].Value.Trim(); // "1. Open it" sent as a step: drop the number
+            }
+
             if (step.Length == 0)
             {
                 continue;

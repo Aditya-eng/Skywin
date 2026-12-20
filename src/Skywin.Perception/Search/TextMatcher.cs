@@ -56,6 +56,24 @@ public static class TextMatcher
         return best >= 0.8 ? (int)Math.Round(best * 58) : 0;
     }
 
+    /// <summary>
+    /// True when a short query (one or two words) is only a small part of a longer label, not at
+    /// its start: "more" in "Control your music, videos, and more". A person looking for "...more"
+    /// doesn't read that as the thing they meant.
+    /// </summary>
+    public static bool IsFragment(string query, string candidate)
+    {
+        var q = Normalize(query);
+        var c = Normalize(candidate);
+        if (q.Length == 0 || c == q || c.StartsWith(q + " ", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var queryWords = q.Split(' ').Length;
+        return queryWords <= 2 && c.Split(' ').Length >= queryWords + 3;
+    }
+
     /// <summary>Lower case, letters and digits only, single spaces.</summary>
     public static string Normalize(string text)
     {

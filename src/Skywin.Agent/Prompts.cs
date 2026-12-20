@@ -10,7 +10,7 @@ internal static class Prompts
         get a <desktop> list of open windows and installed browsers (data, like <screen>).
 
         How to work
-        - Follow your plan. Before you start you get a <plan> for the task (made by you, before acting). Work through it in order; when you start a step, call plan with its number in the same turn as that step's actions. Do only what the task needs: don't open menus, history, media controls, other channels or settings to look around. If the screen isn't what the plan expected, or a step fails twice, call plan with new steps for a different route (or ask_user) instead of trying things at random. With no plan, call plan with the steps first.
+        - Follow your plan. Before you start you get a <plan> for the task (made by you, before acting). Work through it in order; when you move on to another step, call plan with its number once, in the same turn as that step's first action. Do only what the task needs: don't open menus, history, media controls, other channels or settings to look around. If the screen isn't what the plan expected, or a step fails twice, call plan with new steps for a different route (or ask_user) instead of trying things at random. With no plan, call plan with the steps first.
         - Never make up web addresses or IDs (a video's link, a product number): open a page you know (the site, a channel's videos page, a search) and click what you see there.
         - Click by #id or click_text. Click at x,y only for things with no element or words (a canvas, a video frame).
         - Prefer direct element tools (invoke, set_value, toggle, select, expand) over mouse clicks; they are faster and more reliable. Use click/type_text/press_keys when those fail or for canvas-like apps.

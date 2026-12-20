@@ -206,6 +206,40 @@ public sealed class PlanRunnerTests : IDisposable
     }
 
     [Fact]
+    public async Task Marking_the_same_step_again_does_not_reset_the_stuck_count()
+    {
+        var model = new ScriptedProvider(
+            _ => [.. Focus(3), ScriptedProvider.Call(ToolCatalog.Plan, new { step = 1 })],
+            _ => [.. Focus(3), ScriptedProvider.Call(ToolCatalog.Plan, new { step = 1 })],
+            _ => [ScriptedProvider.Call(ToolCatalog.Done, new { summary = "ok" })]);
+        model.Log.PlanReply = "1. Open the page\n2. Count";
+
+        await Runner(model).RunAsync("count", "p7", default).WaitAsync(Limit);
+
+        Assert.StartsWith("Still on step 1: Open the page. Call plan only when you move", model.Log.Results[3].Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("[Skywin]", model.Log.UserTexts[1], StringComparison.Ordinal);
+        Assert.Contains("[Skywin] 6 actions since this step started", model.Log.UserTexts[2], StringComparison.Ordinal);
+        Assert.Single(_host.Plans); // only the plan itself, no repeats
+    }
+
+    [Fact]
+    public async Task Numbered_steps_sent_to_the_tool_lose_their_numbers()
+    {
+        var model = new ScriptedProvider(
+            _ => [ScriptedProvider.Call(ToolCatalog.Plan, new { step = 1, steps = NumberedSteps })],
+            _ => [ScriptedProvider.Call(ToolCatalog.Done, new { summary = "ok" })]);
+
+        await Runner(model).RunAsync("anything", "p8", default).WaitAsync(Limit);
+
+        Assert.Equal("On step 1 of 2: Focus back on the YouTube tab. Next: Click the Show transcript button.", model.Log.Results[0].Text);
+    }
+
+    private static readonly string[] NumberedSteps = ["1. Focus back on the YouTube tab.", "2. Click the Show transcript button."];
+
+    private static ModelEvent[] Focus(int times) =>
+        [.. Enumerable.Range(0, times).Select(_ => (ModelEvent)ScriptedProvider.Call(ToolCatalog.FocusWindow, new { query = "no window has this title 7f3a" }))];
+
+    [Fact]
     public async Task Without_a_plan_the_tool_asks_for_steps_first()
     {
         var model = new ScriptedProvider(

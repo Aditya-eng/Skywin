@@ -352,6 +352,11 @@ public sealed class AgentRunner
         {
             return new ToolResult(call.Id, "Say which step you are starting: step (1 = the first).", IsError: true);
         }
+        else if (Math.Clamp(step.Value, 1, _plan.Steps.Count) == _plan.Current)
+        {
+            // Not a move: the count of actions on this step keeps going.
+            return new ToolResult(call.Id, $"Still on step {_plan.Current}: {_plan.CurrentStep.TrimEnd('.')}. Call plan only when you move to another step.");
+        }
         else
         {
             _plan.MoveTo(step.Value);
@@ -361,7 +366,7 @@ public sealed class AgentRunner
         _sinceStep = 0;
         _host.PlanChanged(_plan);
         var next = _plan.Current < _plan.Steps.Count ? $" Next: {_plan.Steps[_plan.Current]}" : " This is the last step.";
-        return new ToolResult(call.Id, $"On step {_plan.Current} of {_plan.Steps.Count}: {_plan.CurrentStep}.{next}");
+        return new ToolResult(call.Id, $"On step {_plan.Current} of {_plan.Steps.Count}: {_plan.CurrentStep.TrimEnd('.')}.{next}");
     }
 
     /// <summary>Refuses launch/open of an address with an ID that never appeared in the task.</summary>

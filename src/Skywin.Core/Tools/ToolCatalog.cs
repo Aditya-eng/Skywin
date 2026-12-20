@@ -122,7 +122,7 @@ public static class ToolCatalog
               ("position", Enum("Where: top (default), center, bottom or corner", "top", "center", "bottom", "corner")),
               ("id", Int("Optional: element to show it next to")),
               ("text_color", Str("Optional text colour")), ("background", Str("Optional background colour"))), ["text"]),
-        T(Plan, "Your step-by-step plan for this task (you get one before you start). When you start a step, call plan with its number, in the same turn as that step's actions. When the screen isn't what the plan expected or a step failed twice, call plan with steps: a new list for a different route (and step 1, or the step you are on). Never try things at random off the plan.",
+        T(Plan, "Your step-by-step plan for this task (you get one before you start). When you move on to another step, call plan with its number once, in the same turn as that step's first action. When the screen isn't what the plan expected or a step failed twice, call plan with steps: a new list for a different route (and step 1, or the step you are on). Never try things at random off the plan.",
             P(("step", Int("The plan step you are starting now (1 = the first)")),
               ("steps", StrList("Optional: new short steps, in order, that replace the plan"))), ["step"]),
         T(Say, "Say a short sentence to the user out loud (and show it). Keep it brief.", P(("text", Str("What to say"))), ["text"]),

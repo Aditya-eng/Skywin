@@ -45,6 +45,7 @@ public partial class MainWindow : Window, IAgentHost
     // Card colours the user asked for ("make the text yellow on black"): kept for later cards until Skywin restarts.
     private string? _cardText;
     private string? _planStatus;
+    private TaskPlan? _shownPlan;
     private string? _cardBackground;
     private bool _spokenSession;
     private readonly string _settingsPath;
@@ -98,6 +99,10 @@ public partial class MainWindow : Window, IAgentHost
             }
         };
         _pill.StopClicked += () => OnStop(this, new RoutedEventArgs());
+
+        // Free tiers limit requests per minute: say so instead of looking stuck.
+        Skywin.Providers.RateLimit.Waiting = d => Dispatcher.BeginInvoke(() =>
+            AddLine(string.Create(CultureInfo.InvariantCulture, $"⏳ waiting {d.TotalSeconds:F0} s: the model's rate limit (free tiers allow a few requests a minute)")));
         _liveClock.Tick += (_, _) => OnLiveClock();
         // Get out of the way: minimise when you switch to another window (see TuckIfYouSwitched).
         _tuckTimer.Tick += (_, _) =>
@@ -226,7 +231,8 @@ public partial class MainWindow : Window, IAgentHost
     /// <inheritdoc />
     public void PlanChanged(TaskPlan plan) => Dispatcher.BeginInvoke(() =>
     {
-        var fresh = _planStatus is null or "Planning…";
+        var fresh = !ReferenceEquals(plan, _shownPlan); // a new plan (or the first), not the next step
+        _shownPlan = plan;
         _planStatus = plan.Status();
         AddLine(fresh ? plan.ForUser() : "→ " + plan.Status(200));
         ShowPillState();
@@ -304,6 +310,7 @@ public partial class MainWindow : Window, IAgentHost
 
         var runner = new AgentRunner(provider, _observer, executor, _safety, _log, this, _memory, new AgentOptions { Teaching = _settings.Teaching, CustomInstructions = _settings.CustomInstructions, PlanFirst = _settings.PlanFirst });
         _planStatus = _settings.PlanFirst ? "Planning…" : null;
+        _shownPlan = null;
         runner.ToolCompleted += (call, result) => Dispatcher.BeginInvoke(() => OnToolCompleted(call, result));
         runner.InjectionSuspected += excerpt => Dispatcher.BeginInvoke(() =>
             AddLine("⚠ on-screen text tried to instruct the agent (ignored): " + excerpt));
