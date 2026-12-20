@@ -267,9 +267,33 @@ public sealed class ToolDispatcher
         var text = args.Text("text");
         var near = args.OptionalString("near");
         var candidates = (await _search.FindAsync(text, ct: ct).ConfigureAwait(false)).Where(m => m.TextScore >= 60).ToList();
+
+        // Like a person who doesn't see the exact thing: look further down the page. If nothing
+        // visible is exactly it but the window has it below the fold (YouTube's "...more" and
+        // "Show transcript"), scroll it into view and look again.
+        var scrolled = string.Empty;
+        var bestSeen = candidates.Where(m => m.Window == (_observer.TargetSelector()?.Handle ?? 0)).Select(m => m.TextScore).DefaultIfEmpty(0).Max();
+        if (near is null && bestSeen < 100 && await ScrollToOffscreenAsync(text, bestSeen, ct).ConfigureAwait(false) is { } found)
+        {
+            scrolled = $" (scrolled to it first: it was below the visible part of {found})";
+            candidates = (await _search.FindAsync(text, ct: ct).ConfigureAwait(false)).Where(m => m.TextScore >= 60).ToList();
+        }
+
         if (candidates.Count == 0)
         {
-            return Error(call, $"\"{text}\" is not visible anywhere on screen (every window and the pixels were checked). It may be scrolled away, still loading or worded differently: scroll, wait, or look.");
+            // A page that is still loading: look once more after a moment, as a person would.
+            await Task.Delay(1500, ct).ConfigureAwait(false);
+            candidates = (await _search.FindAsync(text, ct: ct).ConfigureAwait(false)).Where(m => m.TextScore >= 60).ToList();
+            if (!candidates.Any(m => m.TextScore >= 100) && await ScrollToOffscreenAsync(text, candidates.Select(m => m.TextScore).DefaultIfEmpty(0).Max(), ct).ConfigureAwait(false) is { } later)
+            {
+                scrolled = $" (scrolled to it first: it was below the visible part of {later})";
+                candidates = (await _search.FindAsync(text, ct: ct).ConfigureAwait(false)).Where(m => m.TextScore >= 60).ToList();
+            }
+        }
+
+        if (candidates.Count == 0)
+        {
+            return Error(call, $"\"{text}\" is not visible anywhere on screen, and not further down the current window either (every window, the pixels and the whole page were checked). It may still be loading or be worded differently: wait, read_text, or look.");
         }
 
         if (near is not null)
@@ -349,7 +373,7 @@ public sealed class ToolDispatcher
         {
             Text = result.IsError
                 ? $"Found \"{best.Text}\" ({what} in {best.App}) but clicking failed: {result.Text}"
-                : $"Clicked \"{best.Text}\": {what} in {best.App} ({how}). {result.Text}",
+                : $"Clicked \"{best.Text}\": {what} in {best.App} ({how}){scrolled}. {result.Text}",
         };
     }
 
@@ -426,6 +450,47 @@ public sealed class ToolDispatcher
         }
 
         return new ToolResult(call.Id, "<bookmarks>\n" + sb.ToString().TrimEnd() + "\n</bookmarks>");
+    }
+
+    /// <summary>
+    /// Finds a clickable element in the window being worked in whose name is exactly
+    /// <paramref name="text"/> but which is off screen, and scrolls it into view. Returns the
+    /// window's app name when it scrolled, null when there was nothing to scroll to.
+    /// </summary>
+    private async Task<string?> ScrollToOffscreenAsync(string text, int beat, CancellationToken ct)
+    {
+        var target = _observer.TargetSelector();
+        if (target is null)
+        {
+            return null;
+        }
+
+        var snap = await Task.Run(() => _pageReader.ReadWindow(target.Handle), ct).ConfigureAwait(false);
+        // The first one in page order that matches better than anything visible (85: the words
+        // as whole words, e.g. a video title followed by its length).
+        var node = snap.Root.DescendantsAndSelf()
+            .Where(n => n.State.HasFlag(UiState.Offscreen) && ClickableRoles.Contains(n.Role) && !n.State.HasFlag(UiState.Disabled))
+            .Select(n => (Node: n, Score: TextMatcher.Score(text, n.Name)))
+            .Where(x => x.Score >= 85 && x.Score > beat)
+            .OrderByDescending(x => x.Score)
+            .Select(x => x.Node)
+            .FirstOrDefault();
+        if (node is null || !await _executor.BringToFrontAsync(target.Handle, ct).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        var actions = new UiaElementActions(_pageReader);
+        var failed = await Task.Run(() => actions.ScrollIntoView(node.Id) is null ? null : actions.Focus(node.Id), ct).ConfigureAwait(false);
+        _log.Append(ActionKind.Tool, "scroll_into_view", $"{node.Role} \"{Short(node.Name)}\"{(failed is null ? string.Empty : ": " + failed)}", _executor.SessionId);
+        if (failed is not null)
+        {
+            return null;
+        }
+
+        await Task.Delay(400, ct).ConfigureAwait(false);
+        _observer.Reset();
+        return target.ProcessName;
     }
 
     /// <summary>

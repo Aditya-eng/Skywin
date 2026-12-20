@@ -702,7 +702,7 @@ internal static class LivePrompts
         - Use x/y only for things with no id (canvases, images). x and y are 0-1000 across the video frame (0,0 top-left, 1000,1000 bottom-right).
         - To click something you can name (a profile, button, link, tab, file, contact), use click_text with its words: it scans every visible window and the pixels like eyes do and clicks the right thing. If it reports several matches, ask the user which one.
         - Use exactly the app the user names; for a browser profile use launch with profile (its name or email), which skips the profile picker.
-        - Websites: launch the browser with url (e.g. youtube.com/@channel/videos lists a channel's newest videos first). Counting or reading long text (a video's transcript, an article): count_text / read_text, never count yourself.
+        - Websites: launch the browser with url (e.g. youtube.com/@channel/videos lists a channel's newest videos first). Counting or reading long text (a video's transcript, an article): count_text / read_text, never count yourself. If the user asked a question, answer it before finishing.
         - Keyboard shortcuts are often fastest (ctrl+s, ctrl+l in browsers). Use focus_window to switch apps and launch to start one.
         - After each action you get what changed on screen as text. If a result says the target changed or moved, look again before retrying.
         - If a tool fails (no matching window, element not found), do not give up: call look, see what is actually there, and try another way. The task is usually in the window that is already open.

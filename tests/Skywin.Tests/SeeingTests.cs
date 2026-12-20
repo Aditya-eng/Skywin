@@ -323,3 +323,29 @@ public class ClickTargetTests
         Assert.Equal(2, ToolDispatcher.Target(root, label)!.Id); // the clickable carrying the words beats the smaller one
     }
 }
+
+public class PageTextInputTests
+{
+    [Fact]
+    public void Text_typed_into_a_search_box_is_not_counted_as_page_content()
+    {
+        var box = new UiNode(2, "edit", "Search transcript", "tech", null, new PixelRect(0, 0, 500, 40), UiState.None, []);
+        var line = new UiNode(3, "button", "7 seconds tech CEO interviews", null, null, new PixelRect(0, 50, 500, 40), UiState.None, []);
+        var root = new UiNode(1, "document", "Video", null, null, new PixelRect(0, 0, 1000, 1000), UiState.None, [box, line]);
+        Assert.Equal(1, PageText.Count(PageText.Read(root)!.Lines, "tech").Exact);
+    }
+
+    [Fact]
+    public void The_glimpse_below_lists_the_main_column_in_page_order_without_side_menus_or_numbers()
+    {
+        var view = new PixelRect(0, 0, 3000, 1800);
+        var menu = new UiNode(2, "link", "Downloads", null, null, new PixelRect(20, 1900, 400, 80), UiState.Offscreen, []);
+        var title = new UiNode(3, "link", "Newest video 13 minutes", null, null, new PixelRect(500, 1950, 420, 46), UiState.Offscreen, []);
+        var views = new UiNode(4, "text", "3.3m", null, null, new PixelRect(530, 2020, 60, 35), UiState.Offscreen, []);
+        var age = new UiNode(5, "text", "1 day ago", null, null, new PixelRect(610, 2020, 120, 35), UiState.Offscreen, []);
+        var visible = new UiNode(6, "link", "On screen", null, null, new PixelRect(500, 900, 420, 46), UiState.None, []);
+        var far = new UiNode(7, "link", "Far below", null, null, new PixelRect(500, 9000, 420, 46), UiState.Offscreen, []);
+        var root = new UiNode(1, "document", "Channel", null, null, view, UiState.None, [visible, menu, title, views, age, far]);
+        Assert.Equal(["Newest video 13 minutes", "1 day ago"], PageText.BelowFold(root, view));
+    }
+}

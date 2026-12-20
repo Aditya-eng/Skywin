@@ -83,6 +83,17 @@ if (args is ["--count", var countHwnd, var word, .. var withinRest])
     return;
 }
 
+// --screen <hwnd>: exactly what the model is shown for a window (read only).
+if (args is ["--screen", var screenHwnd])
+{
+    var h = nint.Parse(screenHwnd, System.Globalization.CultureInfo.InvariantCulture);
+    using var obs = new Skywin.Perception.ScreenObserver();
+    obs.TargetSelector = () => new Skywin.Perception.Windows.WindowInfo(h, Skywin.Perception.Windows.WindowList.Title(h), "brave", 0, Skywin.Perception.Capture.ScreenCapture.WindowBounds(h));
+    var o = obs.Observe(forceFull: true);
+    Console.WriteLine(o?.Text ?? "(nothing)");
+    return;
+}
+
 if (args is ["--find", var query, .. var rest])
 {
     var search = new Skywin.Perception.Search.ScreenSearch();

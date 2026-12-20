@@ -3,6 +3,7 @@ using System.Text;
 using Skywin.Perception.Capture;
 using Skywin.Perception.Uia;
 using Skywin.Perception.Windows;
+using Skywin.Perception.Search;
 
 namespace Skywin.Perception;
 
@@ -102,7 +103,7 @@ public sealed class ScreenObserver : IDisposable
         }
         else
         {
-            text = UiTreeFormatter.Format(snapshot, _format);
+            text = UiTreeFormatter.Format(snapshot, _format) + Below(target);
         }
 
         if (_watching != target.Handle)
@@ -127,6 +128,34 @@ public sealed class ScreenObserver : IDisposable
         // Screenshot() and live video set a fresh reference right after when there is one.
         ReferenceFrame = null;
         return Last;
+    }
+
+    /// <summary>Lists what is just below the visible part of the window (see <see cref="PageText.BelowFold"/>).</summary>
+    public bool PeekBelow { get; set; } = true;
+
+    private readonly UiaTreeReader _peekReader = new(new ElementRegistry(), new ReaderOptions { SkipOffscreen = false, Timeout = TimeSpan.FromSeconds(5) });
+
+    private string Below(WindowInfo target)
+    {
+        if (!PeekBelow || target.Bounds.IsEmpty)
+        {
+            return string.Empty;
+        }
+
+        try
+        {
+            var lines = PageText.BelowFold(_peekReader.ReadWindow(target.Handle).Root, target.Bounds);
+            return lines.Count == 0 ? string.Empty
+                : "Further down, not visible yet (scroll, or click_text scrolls to it):\n" + string.Join('\n', lines.Select(l => "  · " + l)) + "\n";
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            return string.Empty; // a glimpse is optional
+        }
+        catch (TimeoutException)
+        {
+            return string.Empty;
+        }
     }
 
     /// <summary>

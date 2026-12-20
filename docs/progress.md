@@ -2,7 +2,34 @@
 
 Handoff notes so work can stop and resume cleanly. Newest first.
 
-## 2026-12-19 · in progress (after v0.3.0): reading pages, counting, private windows, bookmarks, smaller conversations
+## 2026-12-20 · v0.4.0: both test goals pass end to end (Gemini Flash-Lite, Brave, virtual desktop 2)
+
+Results, each run from an empty desktop 2 (`run-goal.ps1` refuses to start unless desktop 2 is showing, and switches back to desktop 1 afterwards):
+
+| Goal | Run | Turns | Time | Tokens | Answer / result | Verified |
+|---|---|---|---|---|---|---|
+| newest MKBHD video, count "tech" | 7 | 8 | 18 s | 54k | 20, in "I'm Sorry for Starting This" (newest, 1 day old) | independent regex over the raw transcript lines: 20 |
+| same | 8 | 8 | 19 s | 76k | 20 (the model also typed "tech" in the transcript's search box; not counted) | same |
+| private window, random bookmark, scroll | 1 | 5 | 7 s | 42k | a Wikipedia article from the bookmarks | window "… (Private)" with "You're Private"; URL is in the Bookmarks file; the article heading is scrolled above the window |
+| same | 2 | 4 | 6 s | 25k | a different bookmark (a YouTube video) | URL is in the Bookmarks file |
+
+What the failed runs taught, and the fixes:
+- **No titles on the channel's Videos page.** The thumbnails were on screen but every title and date sat just below the window, and the view drops off-screen elements, so the model clicked screenshot coordinates. One run counted in the wrong video ("Smartphone Awards 2026!", 3 days old): it answered "1", correctly counted but in the wrong video. Another drifted into other channels and made up an answer.
+  - Fix: `ScreenObserver` adds a glimpse of what is just below to every full view (`PageText.BelowFold`). It covers the next 1.5 screens, in page order, each text once, skipping bare numbers and the left/right 15% (side menus). It reads with off-screen elements included, on full reads only.
+- **click_text only saw what was visible**, so "...more" hit the visible "More actions".
+  - Fix: if nothing visible matches exactly, it takes the first off-screen clickable in the front window that matches better (score ≥ 85), uses UIA ScrollIntoView (or Focus) to bring it into view, logs it as `scroll_into_view`, then clicks it. If nothing is found at all it looks again after 1.5 s, for pages still loading.
+- **Input boxes counted as page text**: "tech" typed into the transcript search box gave 21 instead of 20. Fix: `edit`/`combobox` are not page content.
+- **The model finished without answering.** Fix: the prompt says a question isn't done until the answer is in done's summary, or done reports failure. It also spells out the YouTube transcript route.
+- **A key press paused one run** (someone at the PC). The pause reason now names the key and whether software sent it. Paused goal runs stop after 20 s.
+- **Two windows were opened on the user's desktop 1.** In both cases the screen had switched back to desktop 1 and launch ran anyway. Both windows were closed. All live runs now go through the guard scripts (`run-goal.ps1`, `on-desktop2.ps1`, `clean-d2.ps1`, kept outside the repo), which close only Brave windows on the hidden desktop.
+
+Rate limits: one run waited 44 s on Gemini's per-minute limit and then carried on (`RateLimit`).
+
+v0.4.0 published to `artifacts/Skywin-0.4.0-win-x64`; the panel starts. The local Claude Code MCP registration points at it, and the MCP server lists count_text, read_text and list_bookmarks. 173 non-interactive tests pass.
+
+Next: run the Desktop/Speech test categories and the e2e script on a quiet desktop; try more everyday goals (Gmail draft, file explorer, settings) the same way.
+
+### Earlier the same day: reading pages, counting, private windows, bookmarks, smaller conversations
 
 Test goals from the user, run with gemini-3.5-flash-lite through `Skywin.Tasks --goal <file>`:
 1. "open brave yt, open latest mkbhd video, and tell me how many times he said the word "tech" in it"

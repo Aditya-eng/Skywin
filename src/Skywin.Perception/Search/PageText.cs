@@ -189,9 +189,11 @@ public static partial class PageText
                 return;
             }
 
-            var own = n.Role == "edit" && n.Value is { Length: > 0 } v ? v.Trim() : n.Name.Trim(); // a box: what is typed in it
-
-            var shown = own.Length > 0 && (parentText is null || !parentText.Contains(own, StringComparison.Ordinal)) && n.Role is not ("window" or "pane" or "image");
+            // Input boxes are not the page's content: what is typed in a search box ("tech") must
+            // not count as an occurrence on the page.
+            var own = n.Name.Trim();
+            var shown = own.Length > 0 && (parentText is null || !parentText.Contains(own, StringComparison.Ordinal))
+                && n.Role is not ("window" or "pane" or "image" or "edit" or "combobox");
             if (shown)
             {
                 lines.Add(own.ReplaceLineEndings(" "));
@@ -203,6 +205,52 @@ public static partial class PageText
             }
         }
     }
+
+    /// <summary>
+    /// What a person glimpses just below the visible part of a page: the text of items in the
+    /// next screen and a half below <paramref name="view"/>, in page order, each once, without
+    /// bare numbers and repeated labels. Video titles and their dates often sit there while only
+    /// the thumbnails are on screen.
+    /// </summary>
+    public static IReadOnlyList<string> BelowFold(UiNode root, PixelRect view, int max = 24)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        var bottom = view.Y + view.Height;
+        var limit = bottom + (view.Height * 3 / 2);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var lines = new List<string>();
+        Walk(root, null);
+        return lines;
+
+        void Walk(UiNode n, string? parentText)
+        {
+            if (lines.Count >= max || n.State.HasFlag(UiState.Password))
+            {
+                return;
+            }
+
+            var own = n.Name.Trim().ReplaceLineEndings(" ");
+            var b = n.Bounds;
+            var rail = view.Width * 15 / 100; // side menus: the eyes stay on the main column
+            var below = !b.IsEmpty && b.Y >= bottom && b.Y < limit && b.X < view.X + view.Width && b.X + b.Width > view.X
+                && b.X + b.Width > view.X + rail && b.X < view.X + view.Width - rail;
+            var shown = below && own.Length >= 3 && n.Role is not ("window" or "pane" or "image" or "document")
+                && (parentText is null || !parentText.Contains(own, StringComparison.Ordinal))
+                && !BareNumber().IsMatch(own) && seen.Add(own);
+            if (shown)
+            {
+                lines.Add(own.Length <= 120 ? own : own[..120] + "…");
+            }
+
+            foreach (var c in n.Children)
+            {
+                Walk(c, shown ? own : parentText);
+            }
+        }
+    }
+
+    [GeneratedRegex(@"^[\d.,:]+\s*[kmb]?$", RegexOptions.IgnoreCase)]
+    private static partial Regex BareNumber();
 
     /// <summary>
     /// Counts <paramref name="word"/> as a whole word (case-insensitive; "tech-savvy" and
