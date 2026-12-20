@@ -518,7 +518,7 @@ public partial class MainWindow : Window, IAgentHost
         try
         {
             var text = await _voice.ListenAsync(
-                _settings.WhisperModel,
+                _settings,
                 status => Dispatcher.BeginInvoke(() => VoiceText.Text = status),
                 partial =>
                 {

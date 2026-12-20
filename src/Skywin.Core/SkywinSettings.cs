@@ -84,6 +84,12 @@ public sealed record SkywinSettings
     /// <summary>Whisper model for local speech-to-text: tiny.en, base.en, small.en.</summary>
     public string WhisperModel { get; init; } = "base.en";
 
+    /// <summary>
+    /// Speech recognition for push-to-talk: "auto" (Gemini when there is a Gemini key, else Whisper if
+    /// already downloaded, else Windows' own recognizer), "gemini", "windows" or "whisper" (local, one-time download).
+    /// </summary>
+    public string SpeechEngine { get; init; } = "auto";
+
     /// <summary>Gemini Live model for live mode (streams your voice and screen; acts while you talk).</summary>
     public string LiveModel { get; init; } = "gemini-3.8-live";
 

@@ -7,10 +7,16 @@ namespace Skywin.Voice;
 /// Local speech-to-text with whisper.cpp. The model file is downloaded once (on first use) into
 /// <c>%LOCALAPPDATA%\Skywin\models</c>; audio never leaves the PC.
 /// </summary>
-public sealed class WhisperTranscriber : IDisposable
+public sealed class WhisperTranscriber : ISpeechTranscriber
 {
     private readonly SemaphoreSlim _busy = new(1, 1);
     private WhisperFactory? _factory;
+
+    /// <inheritdoc />
+    public string Name => "Whisper on this PC";
+
+    /// <inheritdoc />
+    public bool LiveUpdates => true;
 
     /// <summary>Creates a transcriber for a model name: tiny.en, base.en or small.en.</summary>
     public WhisperTranscriber(string model = "base.en", string? modelDirectory = null)

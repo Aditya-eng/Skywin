@@ -5,6 +5,7 @@ using System.Windows.Media;
 using Skywin.Agent;
 using Skywin.Core;
 using Skywin.Providers;
+using Skywin.Voice;
 
 namespace Skywin.App;
 
@@ -23,9 +24,10 @@ internal sealed class SettingsWindow : Window
     private readonly ComboBox _speed = Combo("deliberate", "balanced", "fast");
     private readonly TextBox _custom = MultiLine();
     private readonly CheckBox _screenReplies = new() { Content = "Show replies and answers on screen (close them with ×)" };
-    private readonly CheckBox _voiceOn = new() { Content = "Voice input (Ctrl+Alt+Space or the Talk button; recognised on this PC)" };
+    private readonly CheckBox _voiceOn = new() { Content = "Voice input (Ctrl+Alt+Space or the Talk button)" };
     private readonly CheckBox _speak = new() { Content = "Speak replies to spoken tasks" };
     private readonly ComboBox _whisper = Combo("tiny.en", "base.en", "small.en");
+    private readonly ComboBox _speechEngine = Combo("auto", "gemini", "windows", "whisper");
     private readonly TextBox _reviewTimeout = new();
     private readonly TextBox _screenRead = new();
     private readonly ComboBox _liveModel = new() { IsEditable = true };
@@ -66,6 +68,7 @@ internal sealed class SettingsWindow : Window
         _voiceOn.IsChecked = settings.Voice;
         _speak.IsChecked = settings.SpeakReplies;
         _whisper.SelectedItem = settings.WhisperModel;
+        _speechEngine.SelectedItem = SpeechEngines.Names.Contains(settings.SpeechEngine) ? settings.SpeechEngine : "auto";
         _reviewTimeout.Text = settings.ReviewTimeoutSeconds.ToString(CultureInfo.InvariantCulture);
         _screenRead.Text = settings.ScreenReadSeconds.ToString(CultureInfo.InvariantCulture);
         _blocked.Text = string.Join(Environment.NewLine, settings.BlockedApps);
@@ -124,7 +127,8 @@ internal sealed class SettingsWindow : Window
         panel.Children.Add(Spaced(_autoMinimize));
         panel.Children.Add(Spaced(_voiceOn));
         panel.Children.Add(Spaced(_speak));
-        Add("Speech model (bigger is more accurate, slower; downloaded once)", _whisper);
+        Add("Speech recognition for Talk: auto (Gemini if you have a key: no download, any language), gemini, windows (built in, offline, less accurate) or whisper (offline, one-time download)", _speechEngine);
+        Add("Whisper model, only for whisper (bigger is more accurate and slower; downloaded once from Hugging Face)", _whisper);
         panel.Children.Add(new TextBlock { Text = "Live mode (Gemini Live: talks back, acts while you speak)", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 16, 0, 0) });
         Add("Live model", _liveModel);
         Add("Gemini API key (leave empty to keep the stored one)", _geminiKey);
@@ -213,6 +217,7 @@ internal sealed class SettingsWindow : Window
             Voice = _voiceOn.IsChecked == true,
             SpeakReplies = _speak.IsChecked == true,
             WhisperModel = (string)_whisper.SelectedItem,
+            SpeechEngine = (string)_speechEngine.SelectedItem,
             ScreenReadSeconds = int.TryParse(_screenRead.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var sr) ? Math.Clamp(sr, 5, 600) : 60,
             ReviewTimeoutSeconds = int.TryParse(_reviewTimeout.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var t) ? Math.Clamp(t, 5, 300) : 30,
             BlockedApps = Lines(_blocked),

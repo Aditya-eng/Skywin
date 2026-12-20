@@ -1,6 +1,8 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using Skywin.Agent;
+using Skywin.Core;
 using Skywin.Voice;
 
 namespace Skywin.App;
@@ -19,7 +21,8 @@ internal sealed partial class VoiceInput : IDisposable
     private readonly Window _window;
     private HwndSource? _source;
     private CancellationTokenSource? _listening;
-    private WhisperTranscriber? _whisper;
+    private ISpeechTranscriber? _engine;
+    private string? _engineKey;
     private Speaker? _speaker;
 
     public VoiceInput(Window window) => _window = window;
@@ -57,15 +60,39 @@ internal sealed partial class VoiceInput : IDisposable
     public void Cancel() => _listening?.Cancel();
 
     /// <summary>
-    /// Listens for one utterance. Downloads the speech model first if needed (after asking).
+    /// Listens for one utterance with the speech engine the settings pick (see
+    /// <see cref="SpeechEngines.Choose"/>). Only Whisper needs a download, and only after asking.
     /// Returns the transcript, or null when cancelled, declined or silent.
     /// </summary>
-    public async Task<string?> ListenAsync(string model, Action<string> status, Action<string> partial)
+    public async Task<string?> ListenAsync(SkywinSettings settings, Action<string> status, Action<string> partial)
     {
-        if (_whisper is null || _whisper.Model != model)
+        var whisper = new WhisperTranscriber(settings.WhisperModel);
+        var geminiKey = ProviderFactory.GeminiKey(settings);
+        var choice = SpeechEngines.Choose(settings.SpeechEngine, geminiKey is not null, whisper.IsModelPresent, WindowsTranscriber.IsAvailable());
+        if (choice == "gemini" && geminiKey is null)
         {
-            _whisper?.Dispose();
-            _whisper = new WhisperTranscriber(model);
+            status("Gemini speech needs a Gemini API key: add one in Settings (free at aistudio.google.com).");
+            whisper.Dispose();
+            return null;
+        }
+
+        var geminiModel = ProviderFactory.IsGemini(settings) ? settings.Model : "gemini-3.5-flash-lite";
+        var key = choice switch { "gemini" => "gemini:" + geminiModel, "whisper" => "whisper:" + settings.WhisperModel, _ => choice };
+        if (_engine is null || _engineKey != key)
+        {
+            _engine?.Dispose();
+            _engine = choice switch
+            {
+                "gemini" => new GeminiTranscriber(geminiKey!, geminiModel),
+                "windows" => new WindowsTranscriber(),
+                _ => whisper,
+            };
+            _engineKey = key;
+        }
+
+        if (!ReferenceEquals(_engine, whisper))
+        {
+            whisper.Dispose();
         }
 
         if (!Microphone.HasDevice())
@@ -78,26 +105,39 @@ internal sealed partial class VoiceInput : IDisposable
         _listening = cts;
         try
         {
-            if (!_whisper.IsModelPresent)
+            if (_engine is WhisperTranscriber { IsModelPresent: false } local)
             {
-                var size = model switch { "tiny.en" => "75 MB", "small.en" => "466 MB", _ => "142 MB" };
-                var ok = MessageBox.Show(_window, $"Voice input runs speech recognition on this PC. It needs a one-time download of the {model} model ({size}) from Hugging Face.\n\nDownload it now?", "Skywin", MessageBoxButton.YesNo, MessageBoxImage.Question);
+                var size = local.Model switch { "tiny.en" => "75 MB", "small.en" => "466 MB", _ => "142 MB" };
+                var ok = MessageBox.Show(
+                    _window,
+                    $"Whisper runs speech recognition on this PC and needs a one-time download of the {local.Model} model ({size}) from Hugging Face.\n\nDownload it now?\n\nNo download needed instead: add a free Gemini key in Settings (Speech recognition: auto or gemini), or pick \"windows\" there for Windows' built-in recognizer.",
+                    "Skywin",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Question);
                 if (ok != MessageBoxResult.Yes)
                 {
+                    status("Voice: no speech engine yet. Settings → Speech recognition: gemini (needs a Gemini key) or windows.");
                     return null;
                 }
 
-                await _whisper.EnsureModelAsync(new Progress<string>(status), cts.Token).ConfigureAwait(true);
+                await local.EnsureModelAsync(new Progress<string>(status), cts.Token).ConfigureAwait(true);
             }
 
             StopSpeaking();
-            status("Listening… (speak now; Ctrl+Alt+Space cancels)");
-            var mic = new Microphone(_whisper);
+            status($"Listening… (speak now; Ctrl+Alt+Space cancels) · {_engine.Name}");
+            var mic = new Microphone(_engine);
             var text = await mic.ListenAsync(
                 p => _window.Dispatcher.BeginInvoke(() => partial(p)),
                 () => _window.Dispatcher.BeginInvoke(() => status("Hearing you…")),
                 cts.Token).ConfigureAwait(true);
-            status(text.Length == 0 ? "Didn't catch anything." : "Heard: " + text);
+            if (text.Length == 0)
+            {
+                status("Didn't catch anything.");
+            }
+            else
+            {
+                status("Heard: " + text);
+            }
             return text.Length == 0 ? null : text;
         }
         catch (OperationCanceledException)
@@ -115,7 +155,7 @@ internal sealed partial class VoiceInput : IDisposable
     {
         UnregisterHotkey();
         _listening?.Cancel();
-        _whisper?.Dispose();
+        _engine?.Dispose();
         _speaker?.Dispose();
     }
 

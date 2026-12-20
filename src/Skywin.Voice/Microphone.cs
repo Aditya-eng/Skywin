@@ -49,10 +49,10 @@ public sealed class WasapiMicSource : IAudioSource
 /// </summary>
 public sealed class Microphone
 {
-    private readonly WhisperTranscriber _transcriber;
+    private readonly ISpeechTranscriber _transcriber;
 
     /// <summary>Creates a listener that uses <paramref name="transcriber"/>.</summary>
-    public Microphone(WhisperTranscriber transcriber) => _transcriber = transcriber;
+    public Microphone(ISpeechTranscriber transcriber) => _transcriber = transcriber;
 
     /// <summary>Give up if nobody speaks within this time.</summary>
     public TimeSpan StartTimeout { get; init; } = TimeSpan.FromSeconds(8);
@@ -144,7 +144,7 @@ public sealed class Microphone
             {
                 await Task.WhenAny(ended.Task, Task.Delay(PartialEvery, ct)).ConfigureAwait(false);
                 ct.ThrowIfCancellationRequested();
-                if (!ended.Task.IsCompleted && onPartial is not null)
+                if (!ended.Task.IsCompleted && onPartial is not null && _transcriber.LiveUpdates)
                 {
                     float[] soFar;
                     lock (gate)
