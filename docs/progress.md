@@ -2,6 +2,28 @@
 
 Handoff notes so work can stop and resume cleanly. Newest first.
 
+## 2026-12-20 · in progress: Skydive core-feature parity (v0.5.0)
+
+Research (2026-12-20): openai.com/index/meet-skydive, MacStories, VentureBeat, DataCamp, developersdigest. Skydive's core features, with Skywin's status:
+
+| Skydive core feature | Skywin before | Plan |
+|---|---|---|
+| Live desktop video + audio tokens, acts while you talk | live mode (Gemini Live, frames on change, mic) | have |
+| Speak or type, switch mid-session; mute mic to type | Tell box works in live mode; no mute | **mic mute toggle in live mode (button + Ctrl+Alt+Space)** |
+| Panel opened by a shortcut | Ctrl+Alt+Space = talk only | **Ctrl+Alt+Enter: show panel, focus the goal box** |
+| Draws circles/arrows/notes to teach | annotate + teaching mode | have |
+| Answers in on-screen text; text/background colours on request; X closes it | replies only in the panel (which minimises) or spoken | **`show_text` tool + reply card on screen, colours, × button, cleared on request** |
+| Interrupt with new instructions mid-task | Tell box / voice redirect | have |
+| On-screen stop control; Esc twice within 1 s | panel Stop (often minimised); Esc×2 within 500 ms | **control pill on screen (Resume/Stop, clickable once you take over); Esc×2 within 1 s** |
+| User input beats agent input | takeover pause | have |
+| Action speed Deliberate / Balanced / Fast | mouse speed instant/fast/natural | **action speed setting: mouse motion + pause after each action** |
+| Custom instructions (standing preferences) | none (only per-app notes) | **Custom instructions setting, sent with every task (step + live)** |
+| Pauses before sending messages / permanent deletes | review gates (stricter: needs Allow) | have |
+| Usage notices, reminders on long sessions | none | **live mode reminder every 15 min on screen** |
+| No screen/audio stored | local log only | have |
+
+Next step if interrupted: implement the bold items in that order, each with tests; then docs, version 0.5.0, publish, push.
+
 ## 2026-12-20 · v0.4.0: both test goals pass end to end (Gemini Flash-Lite, Brave, virtual desktop 2)
 
 Results, each run from an empty desktop 2 (`run-goal.ps1` refuses to start unless desktop 2 is showing, and switches back to desktop 1 afterwards):
