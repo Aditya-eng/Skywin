@@ -2,6 +2,14 @@
 
 Handoff notes so work can stop and resume cleanly. Newest first.
 
+## 2026-12-20 · v0.5.3: quiet by default, plan in the background
+
+The user asked that Skywin not speak, only show text, and that the plan card be hidden ("just execute, plan goes on in the background").
+- `SpeakReplies` now defaults to off. In step mode, replies are spoken only when it is on. In live mode, `LiveAudio.Muted` drops Gemini's reply audio, and `MainWindow.ShowModelText` gathers each live reply (up to the turn-complete newline) and shows it as a card.
+- New `ShowPlan` setting, off by default. The planner, the `plan` tool, `[Plan]` reminders and the re-plan nudge are unchanged. Only the corner card and the step on the control bar are hidden; the panel feed still lists the plan.
+- Tool description change: `say` is described as shown on screen, and spoken only if the user turned on spoken replies.
+- 266 headless tests pass.
+
 ## 2026-12-20 · v0.5.2: plan before acting
 
 The user ran "Open the latest MKHD video in Brave and tell me how many times he says the word tech. Put the answer on screen in white on blue" in the downloaded 0.5.1. It "randomly clicks whatever it sees": the local action log showed Brave's media-control button, Play, `j`, "More actions", Settings, and three `launch` calls with made-up `watch?v=` IDs. That run took 32 turns and 144 s, and it reported 7 from a different video. The right answer is 20: "I'm Sorry for Starting This" is the newest upload in MKBHD's public feed.

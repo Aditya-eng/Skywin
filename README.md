@@ -35,7 +35,7 @@ Skywin is a desktop agent for Windows 10 and 11. Tell it what you want ("open my
 
 No account, no subscription, no telemetry. It is set up for **Google Gemini out of the box**: paste a free key and go. You can switch to your own Claude or OpenAI key, or to a local model through Ollama or LM Studio, in which case nothing leaves your PC.
 
-> **Status: 0.5.2, early.** It works daily on the developer's machine and is tested end to end with real models (see [Benchmarks](#benchmarks)). Expect rough edges and please [report them](https://github.com/Aditya-eng/Skywin/issues).
+> **Status: 0.5.3, early.** It works daily on the developer's machine and is tested end to end with real models (see [Benchmarks](#benchmarks)). Expect rough edges and please [report them](https://github.com/Aditya-eng/Skywin/issues).
 
 ## Contents
 
@@ -45,7 +45,7 @@ No account, no subscription, no telemetry. It is set up for **Google Gemini out 
 
 | Platform | Download | Notes |
 | --- | --- | --- |
-| Windows 10 / 11 (x64) | [**Skywin-0.5.2-win-x64.zip**](https://github.com/Aditya-eng/Skywin/releases/download/v0.5.2/Skywin-0.5.2-win-x64.zip) | Portable and self-contained: no installer, no .NET needed (~100 MB) |
+| Windows 10 / 11 (x64) | [**Skywin-0.5.3-win-x64.zip**](https://github.com/Aditya-eng/Skywin/releases/download/v0.5.3/Skywin-0.5.3-win-x64.zip) | Portable and self-contained: no installer, no .NET needed (~100 MB) |
 | All versions | [Releases page](https://github.com/Aditya-eng/Skywin/releases) | Each release lists its changes and the zip's SHA-256 |
 | From source | [Build from source](#build-from-source) | .NET 10 SDK |
 
@@ -73,14 +73,14 @@ API keys are stored in Windows Credential Manager (encrypted with your Windows l
 ## Features
 
 ### Talk or type
-- **Live mode** (**● Live**): talk to Skywin and it starts acting while you are still speaking, and answers out loud. Your voice and the screen (about one frame a second, more when it changes) stream to Gemini Live.
+- **Live mode** (**● Live**): talk to Skywin and it starts acting while you are still speaking; its answers appear on screen (or out loud, if you turn on spoken replies). Your voice and the screen (about one frame a second, more when it changes) stream to Gemini Live.
 - **Push to talk**: press **Ctrl+Alt+Space** or **🎤 Talk**. You can choose the speech recognition in Settings, and nothing needs downloading by default:
   - **Gemini** (the default when you have a Gemini key): uses the same free key, takes about 2 s per sentence, and understands Hindi and other languages. Audio goes to Google.
   - **Windows** built-in recognizer: offline, with no download, but less accurate.
   - **Whisper**: offline and accurate, after a one-time model download (75–466 MB).
 - **Type** a task in the panel. **Ctrl+Alt+Enter** opens the panel from anywhere with the cursor in the task box.
 - **Change course mid-task**: type in the **Tell** box or speak, and the task adjusts without starting over. In live mode, **🔇 Mute mic** (or Ctrl+Alt+Space) lets you switch to typing.
-- **Spoken replies** with Windows' built-in voices (optional).
+- **Replies on screen, quietly**: by default Skywin shows its replies as text and never talks. Turn on Settings → "Speak replies out loud" to hear them (Windows' built-in voices, or Gemini's voice in live mode).
 
 ### Sees the screen
 - **Reads windows as text** through UI Automation: each button, field and link with a short id. That is 5–15× fewer tokens per step than screenshots, so it is faster and cheaper. It falls back to screenshots with element ids drawn on them when an app exposes too little (games, canvases, remote desktops).
@@ -89,7 +89,7 @@ API keys are stored in Windows Credential Manager (encrypted with your Windows l
 - **Reads whole pages and counts exactly**: `read_text` and `count_text` read a page, transcript or document including the parts scrolled off screen, by section. Counts are exact, not guessed by the model, and text you typed into a search box is ignored.
 
 ### Acts in your apps
-- **Plans first, then acts**: before touching anything it writes a short step-by-step plan (shown in the corner and on the control bar) and works through it in order. If a step stops working it makes a new plan instead of clicking around, and a link it never saw (a "remembered" video address) is refused rather than opened.
+- **Plans first, then acts**: before touching anything it makes a short step-by-step plan in the background and works through it in order (Settings → "Show the plan on screen" to watch it; it is always listed in the panel). If a step stops working it makes a new plan instead of clicking around, and a link it never saw (a "remembered" video address) is refused rather than opened.
 - **Direct actions**: press buttons, set fields, tick boxes, pick list items, expand menus through UI Automation. It uses real mouse and keyboard input when needed (with tagged input, so it never mistakes itself for you).
 - **Uses the app you name**: say Chrome and it opens Chrome, never Edge or your default browser. "Open Chrome as Sam" opens that profile directly, matched by name, account or email on your PC.
 - **Browsers**: opens websites directly, in private/incognito windows on request, and can open one of your bookmarks (read locally from your browser's bookmark file).

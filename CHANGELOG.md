@@ -2,6 +2,11 @@
 
 All notable changes to Skywin. Dates are when the version was finished. The detailed development log is in [docs/progress.md](docs/progress.md).
 
+## 0.5.3 (2026-12-20)
+
+- **Skywin no longer talks.** Replies and answers are shown as text (on screen and in the panel), in step mode and in live mode. Turn on Settings → "Speak replies out loud" to hear them again.
+- **The plan works in the background.** Skywin still plans before acting and follows the plan, but no longer shows it on screen; it is listed in the panel. Turn on Settings → "Show the plan on screen" for the corner card and the step on the control bar.
+
 ## 0.5.2 (2026-12-20)
 
 - **Plans before acting.** Every task starts with a short numbered plan, made with one extra model call before anything moves (Settings → "Plan the steps before acting", on by default). The plan shows in the corner of the screen and on the control bar ("Step 2/5 · …"), and the agent marks each step as it starts it. If one step takes six actions it is told to re-plan or ask instead of trying things at random.
