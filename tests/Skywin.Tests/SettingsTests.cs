@@ -19,7 +19,9 @@ public sealed class SettingsTests : IDisposable
     public void Round_trips_and_defaults_when_missing_or_corrupt()
     {
         var path = Path.Combine(_dir, "settings.json");
-        Assert.Equal("claude-opus-5-5", SkywinSettings.Load(path).Model);
+        var fresh = SkywinSettings.Load(path);
+        Assert.Equal("gemini-3.5-flash-lite", fresh.Model);
+        Assert.True(ProviderFactory.IsGemini(fresh));
 
         new SkywinSettings { Provider = "openai-compatible", BaseUrl = "http://localhost:11434/v1", DryRun = true }.Save(path);
         var back = SkywinSettings.Load(path);
@@ -29,13 +31,13 @@ public sealed class SettingsTests : IDisposable
         Assert.DoesNotContain("apiKey", File.ReadAllText(path), StringComparison.OrdinalIgnoreCase);
 
         File.WriteAllText(path, "{ not json");
-        Assert.Equal("anthropic", SkywinSettings.Load(path).Provider);
+        Assert.Equal("openai-compatible", SkywinSettings.Load(path).Provider);
     }
 
     [Fact]
     public void Provider_factory_rejects_missing_base_url()
     {
-        var ex = Assert.Throws<InvalidOperationException>(() => ProviderFactory.Create(new SkywinSettings { Provider = "openai-compatible" }));
+        var ex = Assert.Throws<InvalidOperationException>(() => ProviderFactory.Create(new SkywinSettings { Provider = "openai-compatible", BaseUrl = null }));
         Assert.Contains("base URL", ex.Message, StringComparison.Ordinal);
         Assert.Throws<InvalidOperationException>(() => ProviderFactory.Create(new SkywinSettings { Provider = "nope" }));
     }

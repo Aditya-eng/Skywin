@@ -33,7 +33,7 @@
 
 Skywin is a desktop agent for Windows 10 and 11. Tell it what you want ("open my latest unread email and summarise it", "fill this form with my address", "open the newest MKBHD video and tell me how many times he says *tech*") and it does the work in your real apps while you watch. Move the mouse and it pauses at once; press Esc twice and it stops. It reads the screen through Windows' accessibility layer instead of only taking screenshots, so it is fast and cheap to run. It asks before anything risky, such as sending, deleting or paying.
 
-No account, no subscription, no telemetry. Use a free Gemini key, your own Claude/OpenAI key, your Claude Code plan (through the MCP server), or a local model through Ollama or LM Studio, in which case nothing leaves your PC.
+No account, no subscription, no telemetry. It is set up for **Google Gemini out of the box**: paste a free key and go. You can switch to your own Claude or OpenAI key, or to a local model through Ollama or LM Studio, in which case nothing leaves your PC.
 
 > **Status: 0.5.0, early.** It works daily on the developer's machine and is tested end to end with real models (see [Benchmarks](#benchmarks)). Expect rough edges and please [report them](https://github.com/Aditya-eng/Skywin/issues).
 
@@ -53,10 +53,9 @@ No account, no subscription, no telemetry. Use a free Gemini key, your own Claud
 
 1. Unzip anywhere (e.g. `Documents\Skywin`) and run **`Skywin.App.exe`**. The panel opens in the bottom-right corner, with an icon in the tray.
 2. Windows SmartScreen may say "Windows protected your PC", because the build is not code-signed yet. Click **More info → Run anyway**, or build it yourself from source.
-3. Open **Settings** and pick a model (see [Models](#models)):
-   - **Free:** a Gemini API key from [aistudio.google.com](https://aistudio.google.com/) (also enables live voice mode).
+3. Open **Settings** and paste a free **Gemini API key** from [aistudio.google.com](https://aistudio.google.com/). Gemini 3.5 Flash-Lite is the default model, and the same key also powers live voice mode. Optionally pick another model (see [Models](#models)):
    - **Fully local:** click **Find local models** with Ollama or LM Studio running.
-   - **Claude:** `ant auth login`, or paste an Anthropic API key.
+   - **Claude:** provider `anthropic`, then `ant auth login` or paste an Anthropic API key.
 4. Type a task and press **Start**, press **Ctrl+Alt+Space** to say it, or press **● Live** to talk to it continuously.
 
 API keys are stored in Windows Credential Manager (encrypted with your Windows login), never in files.
@@ -69,7 +68,7 @@ API keys are stored in Windows Credential Manager (encrypted with your Windows l
 - **Sends less of your screen.** Skywin reads the window it is working in as text (buttons, fields, links). It does not stream your whole desktop, including other windows and monitors, to a cloud service.
 - **Made for Windows.** It uses Windows UI Automation, the accessibility layer screen readers use, to press buttons, fill fields and tick boxes directly. That is faster and more reliable than moving a mouse over pixels.
 - **Stricter about risky actions.** Sending, deleting, paying, installing and running commands wait for your **Allow**. No answer within 30 s means no. You can block apps entirely or require approval for every action in them.
-- **Works with other agents.** Its MCP server lets Claude Code, Codex or any MCP client operate Windows through Skywin's eyes, hands and safety layer.
+- **Free to run, too.** The default model is Gemini 3.5 Flash-Lite on Google's free tier. The two test tasks in [Things to try](#things-to-try) take 6–19 s with it.
 
 ## Features
 
@@ -109,7 +108,7 @@ API keys are stored in Windows Credential Manager (encrypted with your Windows l
 - **Live-mode reminders**: every 15 minutes it shows how long live mode has been listening.
 
 ### For developers
-- **MCP server** (`Skywin.Mcp.exe`): 27 tools (read the screen, click, type, find, count, draw, show text…) with the same safety layer. `claude mcp add skywin -- "C:\path\to\Skywin.Mcp.exe"`. This is also how to use Claude through your Claude Code plan without an API key.
+- **MCP server (coming later)**: the source includes `Skywin.Mcp`, which lets Claude Code, Codex or any MCP client operate Windows through Skywin's tools and safety layer. It is not in the release zip yet; build it with `scripts/publish.ps1 -WithMcp` to try it.
 - **Benchmarks** for perception speed and a task suite you can run with any model.
 - **Readable code**: one C# solution with small projects (perception, actuation, safety, agent, voice, overlay) and 200+ tests.
 
@@ -150,7 +149,7 @@ API keys are stored in Windows Credential Manager (encrypted with your Windows l
 | Takeover by moving the mouse / Esc twice / Stop button | Yes / Yes / Yes | Yes / Yes / Yes |
 | Review before risky actions | Waits for your **Allow** (send, delete, pay, install, shell, password fields…), denies after 30 s | Pauses a few seconds before sending messages or permanently deleting files |
 | Custom instructions, action speed setting | Yes, yes | Yes, yes |
-| Use from other agents (MCP) | **Yes** | No API at launch |
+| Use from other agents (MCP) | Planned (in the source, not yet released) | No API at launch |
 
 **Where Skydive is ahead, honestly:**
 - It streams continuous video to a model trained for this, so it is very fast and smooth (OpenAI reports tasks take about 2 minutes instead of 11).
@@ -164,8 +163,8 @@ Skywin itself is free for personal and commercial use. What you pay depends only
 
 | Free with Skywin | Free with a provider's free tier | Pay as you go (your own key) |
 | --- | --- | --- |
-| The app, every feature, the MCP server, future updates | Gemini API free tier (step mode and live mode), rate-limited by Google | Anthropic Claude, OpenAI, OpenRouter, Gemini paid tier, billed by the provider |
-| Local models through Ollama, LM Studio, llama.cpp or vLLM: no cost, no limits, nothing leaves your PC | Claude through your existing Claude Code plan, via the MCP server | |
+| The app, every feature, future updates | Gemini API free tier (step mode and live mode), rate-limited by Google | Anthropic Claude, OpenAI, OpenRouter, Gemini paid tier, billed by the provider |
+| Local models through Ollama, LM Studio, llama.cpp or vLLM: no cost, no limits, nothing leaves your PC | | |
 | Local speech recognition (Whisper) and Windows voices | | |
 
 Skydive, for comparison, has no free tier: it needs a ChatGPT Pro or Business Premium subscription and counts against that plan's weekly allowance.
@@ -174,11 +173,10 @@ Skydive, for comparison, has no free tier: it needs a ChatGPT Pro or Business Pr
 
 | Provider | How to set it up | Cost |
 | --- | --- | --- |
-| **Google Gemini** (step mode, tested with `gemini-3.5-flash-lite`) | Settings → provider `openai-compatible`, base URL `https://generativelanguage.googleapis.com/v1beta/openai`, model, key | Free tier available |
-| **Gemini Live** (live voice mode, default `gemini-3.8-live`) | Settings → Live mode → Gemini API key (or set `GEMINI_API_KEY`) | Free tier available |
+| **Google Gemini** (**default**: `gemini-3.5-flash-lite`) | Settings → paste a Gemini API key. Already set up: provider `openai-compatible`, base URL `https://generativelanguage.googleapis.com/v1beta/openai` | Free tier available |
+| **Gemini Live** (live voice mode, default `gemini-3.8-live`) | The same Gemini key (either box in Settings, or set `GEMINI_API_KEY`) | Free tier available |
 | **Local**: Ollama, LM Studio, llama.cpp, vLLM | Settings → **Find local models** | Free, offline |
-| **Anthropic Claude** (default `claude-opus-5-5`, effort medium) | `ant auth login`, or `ANTHROPIC_API_KEY`, or paste a key in Settings | Pay per use |
-| **Claude through your Claude Code plan** | Register the MCP server, then ask Claude Code "use skywin to …" | Your existing plan |
+| **Anthropic Claude** (e.g. `claude-opus-5-5`, effort medium) | Settings → provider `anthropic`; `ant auth login`, `ANTHROPIC_API_KEY`, or paste a key | Pay per use |
 | **OpenAI, OpenRouter**, any OpenAI-compatible server | Settings → provider `openai-compatible`, base URL, model, key | Pay per use |
 
 Vision models (e.g. Qwen-VL) can also use screenshots. Small local models may struggle with long tasks; 30B+ models work best.
@@ -253,7 +251,7 @@ C# / .NET 10, WPF (panel, overlay, cards), Windows UI Automation (UIA3 COM inter
 | `Skywin.Voice` | Microphone, voice activity detection, Whisper, Windows voices |
 | `Skywin.Overlay` | Click-through overlay, text cards, control bar, approval prompt |
 | `Skywin.Providers` | Anthropic, OpenAI-compatible and Gemini Live clients, local model detection |
-| `Skywin.Mcp` | MCP server exe |
+| `Skywin.Mcp` | MCP server exe (not in release zips yet) |
 
 ## Benchmarks
 
@@ -269,10 +267,11 @@ Run them yourself with any model: `bench/Skywin.Tasks`, `bench/Skywin.Bench`.
 
 ## Roadmap
 
-- [x] Step mode with any model, local models, MCP server
+- [x] Step mode with any model (Gemini by default), local models
 - [x] Live voice mode (Gemini Live), push-to-talk with local Whisper
 - [x] Review gates, prompt-injection flagging, per-app block lists
 - [x] On-screen answers, control bar, custom instructions, action speed
+- [ ] Release the MCP server (Claude Code, Codex and other agents drive Windows through Skywin)
 - [ ] Live mode with other realtime providers (OpenAI Realtime, local)
 - [ ] Windows.Graphics.Capture for smoother video, and full-duplex voice
 - [ ] Signed installer and winget package
@@ -320,7 +319,7 @@ The zip isn't code-signed yet, so SmartScreen doesn't recognise it. Click **More
 <details>
 <summary><b>Can I use it from Claude Code or another AI agent?</b></summary>
 
-Yes. Register `Skywin.Mcp.exe` as an MCP server (`claude mcp add skywin -- "C:\path\to\Skywin.Mcp.exe"`), then ask "use skywin to …". You approve the client on screen first.
+Not in the release yet. The MCP server is in the source (`src/Skywin.Mcp`) and will ship in a later release. To try it now, build with `scripts/publish.ps1 -WithMcp` and register `Skywin.Mcp.exe` with your MCP client.
 </details>
 
 <details>

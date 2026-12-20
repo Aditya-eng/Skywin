@@ -39,6 +39,8 @@ All the bold items are done (tool schema change: new `show_text` tool; `clear_an
 Verified: 208 non-interactive tests (35 new). The card and bar were rendered off screen and checked by eye (`ScreenCardRenderTests` writes PNGs to `%TEMP%\skywin-preview`).
 Not yet verified on a real desktop: the bar's click-through switching and the × button with real mouse input. Run on desktop 2 when the user is away: start a task, move the mouse, press Resume and Stop on the bar; ask "show me the answer on screen in white on blue".
 
+Release decisions (user, 2026-12-20): Gemini is the default model for new installs (`SkywinSettings` defaults to openai-compatible + Google's endpoint + gemini-3.5-flash-lite, and `ProviderFactory` lets one Gemini key serve both modes). The MCP server is left out of release zips for now (`publish.ps1 -WithMcp` adds it) and is unregistered from the dev machine's Claude Code; it will ship later. The README was rewritten in the style of OpenWhispr's, with CHANGELOG.md and CONTRIBUTING.md added.
+
 Not matched on purpose: model speed tiers and usage quotas (bring-your-own model); OpenAI's server-side safety probes (Skywin uses local rule-based gates instead).
 
 ## 2026-12-20 · v0.4.0: both test goals pass end to end (Gemini Flash-Lite, Brave, virtual desktop 2)

@@ -6,6 +6,9 @@ All notable changes to Skywin. Dates are when the version was finished. The deta
 
 Skydive core-feature parity.
 
+- **Gemini by default**: new installs use Gemini 3.5 Flash-Lite (free tier). One Gemini key serves step mode and live mode.
+- The release zip no longer includes the MCP server; it stays in the source (`scripts/publish.ps1 -WithMcp`) and will ship later.
+
 - **On-screen answers**: new `show_text` tool. Replies and answers appear in a card on top of everything that you can select, copy and close with ×. Colours follow your request ("white on navy") and stay for later cards.
 - **On-screen control bar** with Pause/Resume and Stop. Clicks pass through it while Skywin works; moving the mouse pauses Skywin and makes the buttons clickable.
 - **Ctrl+Alt+Enter** opens the panel with the cursor in the task box.

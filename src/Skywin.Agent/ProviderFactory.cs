@@ -28,7 +28,10 @@ public static class ProviderFactory
                 {
                     BaseUrl = baseUrl,
                     Model = settings.Model,
-                    ApiKey = key ?? Environment.GetEnvironmentVariable("OPENAI_API_KEY"),
+                    // Gemini: one key serves step mode and live mode, whichever box it was entered in.
+                    ApiKey = key
+                        ?? (IsGemini(settings) ? CredentialStore.Read(GeminiTarget) ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY") : null)
+                        ?? Environment.GetEnvironmentVariable("OPENAI_API_KEY"),
                     SupportsImages = settings.Images,
                 });
 
@@ -49,8 +52,13 @@ public static class ProviderFactory
         ArgumentNullException.ThrowIfNull(settings);
         return CredentialStore.Read(GeminiTarget)
             ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY")
-            ?? (settings.BaseUrl?.Contains("generativelanguage.googleapis.com", StringComparison.OrdinalIgnoreCase) == true
+            ?? (IsGemini(settings)
                 ? CredentialStore.Read(CredentialStore.TargetFor("openai-compatible")) ?? Environment.GetEnvironmentVariable("OPENAI_API_KEY")
                 : null);
     }
+
+    /// <summary>True when step mode talks to Google's Gemini endpoint.</summary>
+    public static bool IsGemini(SkywinSettings settings) =>
+        settings?.Provider == "openai-compatible"
+        && settings.BaseUrl?.Contains("generativelanguage.googleapis.com", StringComparison.OrdinalIgnoreCase) == true;
 }

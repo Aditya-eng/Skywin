@@ -177,7 +177,9 @@ internal sealed class SettingsWindow : Window
             ? "A key is stored in Windows Credential Manager."
             : provider == "anthropic"
                 ? "No key stored: Skywin will use ANTHROPIC_API_KEY or an `ant auth login` sign-in."
-                : "No key stored: Skywin will use OPENAI_API_KEY, or none (fine for Ollama / LM Studio).";
+                : _baseUrl.Text.Contains("generativelanguage.googleapis.com", StringComparison.OrdinalIgnoreCase)
+                    ? "Gemini: paste a free key from aistudio.google.com here or in the Live mode box below (one key serves both)."
+                    : "No key stored: Skywin will use OPENAI_API_KEY, or none (fine for Ollama / LM Studio).";
     }
 
     private void OnSave()

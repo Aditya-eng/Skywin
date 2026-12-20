@@ -13,17 +13,20 @@ public sealed record SkywinSettings
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    /// <summary>"anthropic" or "openai-compatible".</summary>
-    public string Provider { get; init; } = "anthropic";
+    /// <summary>Google's OpenAI-compatible Gemini endpoint (the default: free tier available).</summary>
+    public const string GeminiBaseUrl = "https://generativelanguage.googleapis.com/v1beta/openai";
+
+    /// <summary>"anthropic" or "openai-compatible". Default: Gemini through its OpenAI-compatible endpoint.</summary>
+    public string Provider { get; init; } = "openai-compatible";
 
     /// <summary>Model id.</summary>
-    public string Model { get; init; } = "claude-opus-5-5";
+    public string Model { get; init; } = "gemini-3.5-flash-lite";
 
     /// <summary>Anthropic effort: low, medium, high, xhigh, max.</summary>
     public string Effort { get; init; } = "medium";
 
     /// <summary>Base URL for OpenAI-compatible servers, e.g. http://localhost:11434/v1.</summary>
-    public string? BaseUrl { get; init; }
+    public string? BaseUrl { get; init; } = GeminiBaseUrl;
 
     /// <summary>Send screenshots to the model when the text view is not enough.</summary>
     public bool Images { get; init; } = true;
