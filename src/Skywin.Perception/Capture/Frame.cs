@@ -15,4 +15,7 @@ public sealed record Frame(PixelRect Bounds, int Stride, byte[] Pixels)
 
     /// <summary>Height in pixels.</summary>
     public int Height => Bounds.Height;
+
+    /// <summary>True when Skywin's own on-screen windows were left in (live video frames while recordings show the overlay).</summary>
+    public bool IncludesOwnWindows { get; init; }
 }

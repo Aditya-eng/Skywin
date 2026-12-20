@@ -12,13 +12,30 @@ namespace Skywin.Perception.Capture;
 /// </summary>
 public static class ScreenCapture
 {
-    /// <summary>Captures a screen rectangle.</summary>
-    public static unsafe Frame Capture(PixelRect rect)
+    /// <summary>
+    /// Hides Skywin's own on-screen windows from capture until the result is disposed (set by the
+    /// app when its overlay is shown in recordings); null or a null result when they are hidden anyway.
+    /// </summary>
+    public static Func<IDisposable?>? HideOwnWindows { get; set; }
+
+    /// <summary>
+    /// Captures a screen rectangle. Skywin's own overlay, cards and buttons are left out unless
+    /// <paramref name="includeOwnWindows"/> (live video, where hiding them every frame would flicker
+    /// in the user's recording).
+    /// </summary>
+    public static Frame Capture(PixelRect rect, bool includeOwnWindows = false)
     {
         if (rect.IsEmpty)
         {
             throw new ArgumentException("Capture rectangle is empty.", nameof(rect));
         }
+
+        using var hidden = includeOwnWindows ? null : HideOwnWindows?.Invoke();
+        return Grab(rect) with { IncludesOwnWindows = includeOwnWindows };
+    }
+
+    private static unsafe Frame Grab(PixelRect rect)
+    {
 
         var screen = GetDC(0);
         var mem = CreateCompatibleDC(screen);

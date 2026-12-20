@@ -26,6 +26,7 @@ internal sealed class SettingsWindow : Window
     private readonly CheckBox _screenReplies = new() { Content = "Show replies and answers on screen (close them with ×)" };
     private readonly CheckBox _planFirst = new() { Content = "Plan the steps before acting (keeps the agent on track)" };
     private readonly CheckBox _showPlan = new() { Content = "Show the plan on screen while working" };
+    private readonly CheckBox _recordOverlay = new() { Content = "Show Skywin's overlay in screen recordings (OBS, Game Bar, Snipping Tool)" };
     private readonly CheckBox _voiceOn = new() { Content = "Voice input (Ctrl+Alt+Space or the Talk button)" };
     private readonly CheckBox _speak = new() { Content = "Speak replies out loud (off: replies are only shown as text)" };
     private readonly ComboBox _whisper = Combo("tiny.en", "base.en", "small.en");
@@ -69,6 +70,7 @@ internal sealed class SettingsWindow : Window
         _screenReplies.IsChecked = settings.ScreenReplies;
         _planFirst.IsChecked = settings.PlanFirst;
         _showPlan.IsChecked = settings.ShowPlan;
+        _recordOverlay.IsChecked = settings.RecordOverlay;
         _voiceOn.IsChecked = settings.Voice;
         _speak.IsChecked = settings.SpeakReplies;
         _whisper.SelectedItem = settings.WhisperModel;
@@ -129,6 +131,7 @@ internal sealed class SettingsWindow : Window
         panel.Children.Add(Spaced(_screenReplies));
         panel.Children.Add(Spaced(_planFirst));
         panel.Children.Add(Spaced(_showPlan));
+        panel.Children.Add(Spaced(_recordOverlay));
         Add("Custom instructions: preferences for every task (e.g. \"save files to Documents\\Work\", \"use Brave\")", _custom);
         panel.Children.Add(Spaced(_autoMinimize));
         panel.Children.Add(Spaced(_voiceOn));
@@ -222,6 +225,7 @@ internal sealed class SettingsWindow : Window
             ScreenReplies = _screenReplies.IsChecked == true,
             PlanFirst = _planFirst.IsChecked == true,
             ShowPlan = _showPlan.IsChecked == true,
+            RecordOverlay = _recordOverlay.IsChecked == true,
             Voice = _voiceOn.IsChecked == true,
             SpeakReplies = _speak.IsChecked == true,
             WhisperModel = (string)_whisper.SelectedItem,

@@ -367,7 +367,6 @@ internal sealed partial class FloatingWindow : Window
 {
     private const int GWL_EXSTYLE = -20;
     private const int WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000, WS_EX_TOPMOST = 0x8, WS_EX_LAYERED = 0x80000;
-    private const uint WDA_EXCLUDEFROMCAPTURE = 0x11;
     private const uint SWP_NOSIZE = 0x1, SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40;
 
     private bool _clickThrough;
@@ -390,7 +389,7 @@ internal sealed partial class FloatingWindow : Window
         {
             Handle = new WindowInteropHelper(this).Handle;
             ApplyStyle();
-            SetWindowDisplayAffinity(Handle, WDA_EXCLUDEFROMCAPTURE);
+            OverlayCapture.Track(this); // hidden from screen capture unless recordings should show it
         };
         ContentRendered += (_, _) => Position();
         SizeChanged += (_, _) =>
@@ -479,10 +478,6 @@ internal sealed partial class FloatingWindow : Window
 
     [LibraryImport("user32.dll")]
     private static partial nint SetWindowLongPtrW(nint hwnd, int index, nint value);
-
-    [LibraryImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool SetWindowDisplayAffinity(nint hwnd, uint affinity);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

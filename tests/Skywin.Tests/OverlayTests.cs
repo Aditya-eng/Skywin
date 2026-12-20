@@ -97,6 +97,44 @@ public sealed class OverlayDesktopTests(TestWindowFixture fixture)
     }
 
     [Fact]
+    public async Task Recordings_can_show_the_overlay_while_Skywins_own_captures_leave_it_out()
+    {
+        var w = fixture.Window;
+        await w.TakeForegroundAsync();
+        var b = ScreenCapture.WindowBounds(w.Handle);
+        var previousHook = ScreenCapture.HideOwnWindows;
+        ScreenCapture.HideOwnWindows = OverlayCapture.HideForOwnCapture;
+        try
+        {
+            using var overlay = new OverlayThread(excludeFromCapture: true);
+            overlay.Do(o => o.Annotate(MarkShape.Box, b.X + 20, b.Y + 40, b.Width - 40, b.Height - 80, "recorded"));
+            await Task.Delay(400);
+
+            // Default: hidden from every capture, a recorder's included (what OBS sees = includeOwnWindows).
+            Assert.Equal(0, PinkPixels(ScreenCapture.Capture(b, includeOwnWindows: true)));
+
+            OverlayCapture.Recordable = true;
+            await Task.Delay(300);
+            var recorded = PinkPixels(ScreenCapture.Capture(b, includeOwnWindows: true));
+            var own = PinkPixels(ScreenCapture.Capture(b)); // the agent's own screenshot / OCR
+            var after = PinkPixels(ScreenCapture.Capture(b, includeOwnWindows: true));
+
+            Assert.True(recorded > 200, $"recorders should see the overlay; found {recorded} pink pixels");
+            Assert.Equal(0, own);
+            Assert.True(after > 200, $"the overlay should be back in recordings right after Skywin's capture; found {after} pink pixels");
+
+            OverlayCapture.Recordable = false;
+            await Task.Delay(300);
+            Assert.Equal(0, PinkPixels(ScreenCapture.Capture(b, includeOwnWindows: true)));
+        }
+        finally
+        {
+            OverlayCapture.Recordable = false;
+            ScreenCapture.HideOwnWindows = previousHook;
+        }
+    }
+
+    [Fact]
     public void Covers_every_monitor()
     {
         using var overlay = new OverlayThread(true);

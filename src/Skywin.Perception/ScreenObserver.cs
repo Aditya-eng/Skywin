@@ -290,7 +290,7 @@ public sealed class ScreenObserver : IDisposable
             return null;
         }
 
-        var now = ScreenCapture.Capture(region);
+        var now = ScreenCapture.Capture(region, reference.IncludesOwnWindows);
         var changed = Freshness.ChangedCells(reference, now, region);
         return changed > Freshness.ChangedFraction
             ? string.Create(CultureInfo.InvariantCulture, $"the screen around {x},{y} changed since your last view ({changed:P0} different)")

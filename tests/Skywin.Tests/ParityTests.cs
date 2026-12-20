@@ -202,6 +202,8 @@ public class CustomInstructionTests
         Assert.False(s.SpeakReplies); // replies are shown, not spoken, unless turned on
         Assert.True(s.PlanFirst);
         Assert.False(s.ShowPlan); // the plan works in the background
+        Assert.False(s.RecordOverlay); // hidden from screen recordings unless asked
+        Assert.Null(OverlayCapture.HideForOwnCapture()); // nothing to hide while it is hidden anyway
     }
 
     [Fact]
@@ -210,13 +212,14 @@ public class CustomInstructionTests
         var path = Path.Combine(Path.GetTempPath(), "skywin-settings-" + Guid.NewGuid().ToString("N") + ".json");
         try
         {
-            new SkywinSettings { CustomInstructions = "Reply in Hindi.", ActionSpeed = "deliberate", ScreenReplies = false, SpeakReplies = true, ShowPlan = true }.Save(path);
+            new SkywinSettings { CustomInstructions = "Reply in Hindi.", ActionSpeed = "deliberate", ScreenReplies = false, SpeakReplies = true, ShowPlan = true, RecordOverlay = true }.Save(path);
             var loaded = SkywinSettings.Load(path);
             Assert.Equal("Reply in Hindi.", loaded.CustomInstructions);
             Assert.Equal("deliberate", loaded.EffectiveActionSpeed);
             Assert.False(loaded.ScreenReplies);
             Assert.True(loaded.SpeakReplies);
             Assert.True(loaded.ShowPlan);
+            Assert.True(loaded.RecordOverlay);
         }
         finally
         {

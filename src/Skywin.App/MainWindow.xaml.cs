@@ -14,6 +14,7 @@ using Skywin.Core.Models;
 using Skywin.Core.Tools;
 using Skywin.Overlay;
 using Skywin.Perception;
+using Skywin.Perception.Capture;
 using Skywin.Perception.Uia;
 using Skywin.Perception.Windows;
 using Skywin.Safety;
@@ -45,6 +46,7 @@ public partial class MainWindow : Window, IAgentHost
     // Card colours the user asked for ("make the text yellow on black"): kept for later cards until Skywin restarts.
     private string? _cardText;
     private string? _planStatus;
+    private readonly Forms.ToolStripMenuItem _recordItem = new("Show overlay in screen recordings");
     private TaskPlan? _shownPlan;
     private readonly System.Text.StringBuilder _liveReply = new();
     private string? _cardBackground;
@@ -126,6 +128,10 @@ public partial class MainWindow : Window, IAgentHost
             PlaceBottomRight();
             ShowMode();
             ApplyVoiceSetting();
+
+            // Recordings (OBS) may show the overlay; Skywin's own screenshots never do.
+            ScreenCapture.HideOwnWindows = OverlayCapture.HideForOwnCapture;
+            OverlayCapture.Recordable = _settings.RecordOverlay;
             _overlay = new ScreenOverlay();
             if (!_panelHotkey.Register(this))
             {
@@ -640,6 +646,8 @@ public partial class MainWindow : Window, IAgentHost
             updated.Save(_settingsPath);
             _settings = updated;
             _observer.ReadBudget = TimeSpan.FromSeconds(updated.ScreenReadSeconds);
+            OverlayCapture.Recordable = updated.RecordOverlay;
+            _recordItem.Checked = updated.RecordOverlay;
             ShowMode();
             ApplyVoiceSetting();
         }
@@ -652,6 +660,9 @@ public partial class MainWindow : Window, IAgentHost
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Show Skywin", null, (_, _) => Dispatcher.Invoke(ShowPanel));
         menu.Items.Add("Stop session", null, (_, _) => _safety.Stop("Stopped from tray"));
+        _recordItem.Checked = _settings.RecordOverlay;
+        _recordItem.Click += (_, _) => Dispatcher.Invoke(ToggleRecordOverlay);
+        menu.Items.Add(_recordItem);
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => Dispatcher.Invoke(Close));
 
@@ -664,6 +675,19 @@ public partial class MainWindow : Window, IAgentHost
         };
         tray.DoubleClick += (_, _) => Dispatcher.Invoke(ShowPanel);
         return tray;
+    }
+
+    /// <summary>Tray: show or hide Skywin's overlay in screen recordings, saved like the setting.</summary>
+    private void ToggleRecordOverlay()
+    {
+        _settings = _settings with { RecordOverlay = !_settings.RecordOverlay };
+        _settings.Save(_settingsPath);
+        OverlayCapture.Recordable = _settings.RecordOverlay;
+        _recordItem.Checked = _settings.RecordOverlay;
+        ShowMode();
+        AddLine(_settings.RecordOverlay
+            ? "Screen recordings (OBS, Game Bar) now show Skywin's overlay. Skywin's own screenshots still leave it out."
+            : "Skywin's overlay is hidden from screen recordings again.");
     }
 
     private void ShowPanel()
@@ -691,6 +715,11 @@ public partial class MainWindow : Window, IAgentHost
         if (_settings.Teaching)
         {
             flags.Add("teaching");
+        }
+
+        if (_settings.RecordOverlay)
+        {
+            flags.Add("overlay in recordings");
         }
 
         ModeText.Text = string.Join(" · ", flags);

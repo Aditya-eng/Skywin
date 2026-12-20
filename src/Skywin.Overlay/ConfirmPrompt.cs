@@ -160,7 +160,6 @@ public static partial class ConfirmPrompt
     {
         private const int GWL_EXSTYLE = -20;
         private const int WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000, WS_EX_TOPMOST = 0x8;
-        private const uint WDA_EXCLUDEFROMCAPTURE = 0x11;
         private const uint SWP_NOSIZE = 0x1, SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40;
 
         public PromptWindow()
@@ -180,7 +179,7 @@ public static partial class ConfirmPrompt
             {
                 var hwnd = new WindowInteropHelper(this).Handle;
                 SetWindowLongPtrW(hwnd, GWL_EXSTYLE, GetWindowLongPtrW(hwnd, GWL_EXSTYLE) | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST);
-                SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+                OverlayCapture.Track(this);
             };
             ContentRendered += (_, _) => Position();
         }
@@ -226,10 +225,6 @@ public static partial class ConfirmPrompt
 
         [LibraryImport("user32.dll")]
         private static partial nint SetWindowLongPtrW(nint hwnd, int index, nint value);
-
-        [LibraryImport("user32.dll")]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static partial bool SetWindowDisplayAffinity(nint hwnd, uint affinity);
 
         [LibraryImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]

@@ -68,6 +68,12 @@ public sealed record SkywinSettings
     /// <summary>Show the plan on screen (a corner card, and the current step on the control bar). Off: it works in the background and is listed in the panel only.</summary>
     public bool ShowPlan { get; init; }
 
+    /// <summary>
+    /// Let screen recorders (OBS, Xbox Game Bar, Snipping Tool) capture Skywin's overlay, cards and
+    /// control bar. Off: Windows hides them from every capture. Skywin's own screenshots hide them either way.
+    /// </summary>
+    public bool RecordOverlay { get; init; }
+
     /// <summary>Seconds a review prompt waits before denying.</summary>
     public int ReviewTimeoutSeconds { get; init; } = 30;
 

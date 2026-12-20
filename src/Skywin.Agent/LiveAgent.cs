@@ -613,7 +613,7 @@ public sealed class LiveAgent : IDisposable
                     continue;
                 }
 
-                var frame = ScreenCapture.Capture(bounds);
+                var frame = ScreenCapture.Capture(bounds, includeOwnWindows: true);
                 var signature = FrameSignature.Compute(frame);
                 var changed = lastSent is null || bounds != _frameBounds || lastSent.CompareTo(signature).Any;
                 if (!changed && lastSentAt.Elapsed < _options.KeepAliveFrame)

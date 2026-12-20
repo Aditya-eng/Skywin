@@ -414,7 +414,6 @@ public sealed partial class ScreenOverlay : IDisposable
     {
         private const int GWL_EXSTYLE = -20;
         private const int WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_LAYERED = 0x80000, WS_EX_NOACTIVATE = 0x08000000;
-        private const uint WDA_EXCLUDEFROMCAPTURE = 0x11;
         private const uint SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40;
 
         private readonly bool _excludeFromCapture;
@@ -450,10 +449,11 @@ public sealed partial class ScreenOverlay : IDisposable
             var hwnd = new WindowInteropHelper(this).Handle;
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, GetWindowLongPtrW(hwnd, GWL_EXSTYLE) | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE);
 
-            // Keep the overlay out of screenshots (ours and other apps'); Windows 10 2004+.
+            // Keep the overlay out of screenshots (ours and other apps', Windows 10 2004+) unless
+            // the user wants it in recordings (OverlayCapture.Recordable).
             if (_excludeFromCapture)
             {
-                SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+                OverlayCapture.Track(this);
             }
             SetWindowPos(hwnd, -1, Monitor.X, Monitor.Y, Monitor.Width, Monitor.Height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         }
@@ -463,10 +463,6 @@ public sealed partial class ScreenOverlay : IDisposable
 
         [LibraryImport("user32.dll")]
         private static partial nint SetWindowLongPtrW(nint hwnd, int index, nint value);
-
-        [LibraryImport("user32.dll")]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static partial bool SetWindowDisplayAffinity(nint hwnd, uint affinity);
 
         [LibraryImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
