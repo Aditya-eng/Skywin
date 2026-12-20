@@ -86,6 +86,7 @@ public sealed class GeminiTranscriber : ISpeechTranscriber
     private readonly bool _ownsHttp;
     private readonly string _apiKey;
     private readonly Uri _endpoint;
+    private bool _minimalThinking = true;
 
     /// <summary>Creates a transcriber. <paramref name="http"/> is for tests.</summary>
     public GeminiTranscriber(string apiKey, string model = "gemini-3.5-flash-lite", HttpClient? http = null, Uri? endpoint = null)
@@ -97,6 +98,9 @@ public sealed class GeminiTranscriber : ISpeechTranscriber
         _ownsHttp = http is null;
         _http = http ?? new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
     }
+
+    /// <summary>Wait before the one retry after a busy / rate-limited reply.</summary>
+    public TimeSpan RetryDelay { get; init; } = TimeSpan.FromSeconds(2);
 
     /// <summary>The Gemini model used.</summary>
     public string Model { get; }
@@ -135,6 +139,38 @@ public sealed class GeminiTranscriber : ISpeechTranscriber
             ["generationConfig"] = new JsonObject { ["temperature"] = 0 },
         };
 
+        // Minimal thinking: 1.3 s instead of 3-19 s for a sentence on gemini-3.5-flash-lite. Models that
+        // reject the setting get one retry without it, and it stays off for them afterwards.
+        if (_minimalThinking)
+        {
+            body["generationConfig"]!["thinkingConfig"] = new JsonObject { ["thinkingLevel"] = "minimal" };
+        }
+
+        var (ok, status, text) = await SendAsync(body, ct).ConfigureAwait(false);
+        if (!ok && status is 429 or 500 or 503)
+        {
+            // Busy or a per-minute limit on the free tier: one quick retry, so Talk doesn't fail on a blip.
+            await Task.Delay(RetryDelay, ct).ConfigureAwait(false);
+            (ok, status, text) = await SendAsync(body, ct).ConfigureAwait(false);
+        }
+
+        if (!ok && status == 400 && _minimalThinking)
+        {
+            _minimalThinking = false;
+            body["generationConfig"]!.AsObject().Remove("thinkingConfig");
+            (ok, status, text) = await SendAsync(body, ct).ConfigureAwait(false);
+        }
+
+        if (!ok)
+        {
+            throw new HttpRequestException(string.Create(CultureInfo.InvariantCulture, $"Gemini speech recognition failed ({status}): {ErrorMessage(text)}"));
+        }
+
+        return Parse(text);
+    }
+
+    private async Task<(bool Ok, int Status, string Text)> SendAsync(JsonObject body, CancellationToken ct)
+    {
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(_endpoint, $"models/{Uri.EscapeDataString(Model)}:generateContent"))
         {
             Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"),
@@ -143,12 +179,7 @@ public sealed class GeminiTranscriber : ISpeechTranscriber
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-        {
-            throw new HttpRequestException(string.Create(CultureInfo.InvariantCulture, $"Gemini speech recognition failed ({(int)response.StatusCode}): {ErrorMessage(text)}"));
-        }
-
-        return Parse(text);
+        return (response.IsSuccessStatusCode, (int)response.StatusCode, text);
     }
 
     /// <inheritdoc />
@@ -247,9 +278,13 @@ public sealed class WindowsTranscriber : ISpeechTranscriber
                 using var wav = new MemoryStream(SpeechEngines.ToWav(samples));
                 engine.SetInputToWaveStream(wav);
                 var parts = new List<string>();
-                while (!ct.IsCancellationRequested && engine.Recognize() is { } result)
+                using var finished = new ManualResetEventSlim();
+                engine.SpeechRecognized += (_, e) => parts.Add(e.Result.Text);
+                engine.RecognizeCompleted += (_, _) => finished.Set(); // end of the recording
+                engine.RecognizeAsync(System.Speech.Recognition.RecognizeMode.Multiple);
+                using (ct.Register(engine.RecognizeAsyncCancel))
                 {
-                    parts.Add(result.Text);
+                    finished.Wait(TimeSpan.FromSeconds(60), CancellationToken.None);
                 }
 
                 ct.ThrowIfCancellationRequested();
