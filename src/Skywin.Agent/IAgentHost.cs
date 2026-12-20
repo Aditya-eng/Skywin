@@ -39,6 +39,11 @@ public interface IAgentHost
 
     /// <summary>Shows text on screen in a closable card (hosts without a screen just say it).</summary>
     void ShowText(ScreenText text) => Say(text.Text);
+
+    /// <summary>The task's plan was made or changed (a new plan, or the next step started).</summary>
+    void PlanChanged(TaskPlan plan)
+    {
+    }
 }
 
 /// <summary>A host that does nothing (tests, headless runs).</summary>
@@ -55,6 +60,12 @@ public sealed class NullAgentHost : IAgentHost
 
     /// <summary>Everything said so far.</summary>
     public List<string> Said { get; } = [];
+
+    /// <summary>The plan as shown after each change (its status line).</summary>
+    public List<string> Plans { get; } = [];
+
+    /// <inheritdoc />
+    public void PlanChanged(TaskPlan plan) => Plans.Add(plan.Status(200));
 
     /// <inheritdoc />
     public void ShowModelText(string delta)

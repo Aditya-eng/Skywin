@@ -134,6 +134,10 @@ public sealed class ToolDispatcher
                     _host.ClearAnnotations();
                     return (new ToolResult(call.Id, "cleared"), null);
 
+                case ToolCatalog.Plan:
+                    // Step mode keeps the plan in AgentRunner; elsewhere it is only a note.
+                    return (new ToolResult(call.Id, "noted"), null);
+
                 case ToolCatalog.Say:
                     _host.Say(args.Text("text"));
                     return (new ToolResult(call.Id, "said"), null);

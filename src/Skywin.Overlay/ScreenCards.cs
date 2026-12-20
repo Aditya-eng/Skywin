@@ -298,7 +298,7 @@ public sealed class ControlPill
     /// <summary>The pill's visual (also used to render previews).</summary>
     internal static (Border Card, TextBlock Status, Button Pause, Button Stop) CreateContent()
     {
-        var status = new TextBlock { Foreground = Brushes.White, FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 10, 0) };
+        var status = new TextBlock { Foreground = Brushes.White, FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 10, 0), MaxWidth = 560, TextTrimming = TextTrimming.CharacterEllipsis };
         var pause = MakeButton("Pause");
         var stop = MakeButton("■ Stop");
         stop.Background = Frozen(Color.FromRgb(0xC6, 0x28, 0x28));

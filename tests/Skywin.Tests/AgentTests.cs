@@ -25,6 +25,15 @@ internal sealed partial class ScriptedProvider(params Func<ScriptedProvider.Tran
 
         public string System { get; set; } = string.Empty;
 
+        /// <summary>What the planning call (a session with no tools) answers; null = no plan.</summary>
+        public string? PlanReply { get; set; } = "1. Do the task.";
+
+        /// <summary>Messages sent to the planning call.</summary>
+        public List<string> PlanRequests { get; } = [];
+
+        /// <summary>System prompt of the planning call.</summary>
+        public string PlanSystem { get; set; } = string.Empty;
+
         /// <summary>Finds an element id in the latest screen text, e.g. Id("button", "Click me").</summary>
         public int Id(string role, string name)
         {
@@ -49,6 +58,12 @@ internal sealed partial class ScriptedProvider(params Func<ScriptedProvider.Tran
 
     public IModelSession StartSession(string systemPrompt, IReadOnlyList<ToolSpec> tools)
     {
+        if (tools.Count == 0)
+        {
+            Log.PlanSystem = systemPrompt;
+            return new PlanningSession(this);
+        }
+
         Log.System = systemPrompt;
         Log.Tools = tools;
         return new Session(this);
@@ -88,6 +103,24 @@ internal sealed partial class ScriptedProvider(params Func<ScriptedProvider.Tran
             }
 
             yield return new TurnEnded(StopKind.ToolUse);
+        }
+    }
+
+    private sealed class PlanningSession(ScriptedProvider owner) : IModelSession
+    {
+        public void AddUser(string text, byte[]? imageJpeg = null) => owner.Log.PlanRequests.Add(text);
+
+        public void AddToolResults(IReadOnlyList<ToolResult> results, string? followUpText = null) => throw new InvalidOperationException("the planning call has no tools");
+
+        public async IAsyncEnumerable<ModelEvent> StreamTurnAsync([EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            await Task.Yield();
+            if (owner.Log.PlanReply is { } reply)
+            {
+                yield return new TextDelta(reply);
+            }
+
+            yield return new TurnEnded(StopKind.EndTurn, InputTokens: 10, OutputTokens: 5);
         }
     }
 

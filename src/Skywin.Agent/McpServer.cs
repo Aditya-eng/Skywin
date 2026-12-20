@@ -36,7 +36,7 @@ public sealed class McpServer
     /// <summary>The tools Skywin offers over MCP: the step-mode tools minus conversation tools, plus read_screen.</summary>
     public static IReadOnlyList<ToolSpec> DefaultTools()
     {
-        var skip = new HashSet<string>(StringComparer.Ordinal) { ToolCatalog.AskUser, ToolCatalog.Done, ToolCatalog.Say, ToolCatalog.Remember };
+        var skip = new HashSet<string>(StringComparer.Ordinal) { ToolCatalog.AskUser, ToolCatalog.Done, ToolCatalog.Say, ToolCatalog.Remember, ToolCatalog.Plan };
         var list = new List<ToolSpec>
         {
             new(ReadScreen, "Read the active window of the user's Windows PC as text: one line per UI element with a short id (#12), role, name, value, state and bounds @x,y,w,h in screen pixels. Call this first; act on elements by id. Acting tools return what changed afterwards.",

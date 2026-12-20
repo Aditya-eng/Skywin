@@ -253,7 +253,25 @@ internal sealed class OracleProvider(BenchTask task) : IModelProvider
 
     public bool SupportsImages => false;
 
-    public IModelSession StartSession(string systemPrompt, IReadOnlyList<ToolSpec> tools) => new Session(task);
+    // The planning call (no tools) gets an empty session: the oracle already knows the steps.
+    public IModelSession StartSession(string systemPrompt, IReadOnlyList<ToolSpec> tools) => tools.Count == 0 ? new NoPlanSession() : new Session(task);
+
+    private sealed class NoPlanSession : IModelSession
+    {
+        public void AddUser(string text, byte[]? imageJpeg = null)
+        {
+        }
+
+        public void AddToolResults(IReadOnlyList<ToolResult> results, string? followUpText = null)
+        {
+        }
+
+        public async IAsyncEnumerable<ModelEvent> StreamTurnAsync([EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            await Task.Yield();
+            yield return new TurnEnded(StopKind.EndTurn);
+        }
+    }
 
     private sealed class Session(BenchTask task) : IModelSession
     {

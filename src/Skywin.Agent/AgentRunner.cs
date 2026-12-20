@@ -24,6 +24,9 @@ public sealed record AgentOptions
 
     /// <summary>Attach a screenshot automatically when the accessibility tree is too sparse.</summary>
     public bool AutoScreenshots { get; init; } = true;
+
+    /// <summary>Make a step-by-step plan with one model call before acting, and keep the agent on it.</summary>
+    public bool PlanFirst { get; init; } = true;
 }
 
 /// <summary>How a task ended.</summary>
@@ -57,6 +60,15 @@ public sealed class AgentRunner
     private readonly Lock _redirectGate = new();
     private readonly List<string> _redirects = [];
     private readonly ToolDispatcher _tools;
+
+    // Per task: the plan, acting calls since the current step started, and everything seen so
+    // far (request, screens, tool results) for checking that links weren't made up.
+    private readonly StringBuilder _seen = new();
+    private TaskPlan? _plan;
+    private int _sinceStep;
+
+    /// <summary>Acting calls on one plan step before the model is told to re-plan instead of trying things.</summary>
+    public const int StuckAfter = 6;
 
     /// <summary>Creates a runner.</summary>
     public AgentRunner(IModelProvider provider, ScreenObserver observer, ActionExecutor executor, ISafetyGate gate, IActionLog log, IAgentHost host, AppMemory memory, AgentOptions? options = null)
@@ -107,6 +119,9 @@ public sealed class AgentRunner
         _executor.PreferredBrowser = Browsers.Mentioned(goal);
         _executor.PreferPrivate = Browsers.MentionsPrivate(goal);
         _observer.Reset();
+        _plan = null;
+        _sinceStep = 0;
+        _seen.Clear().Append(goal).Append('\n').Append(_options.CustomInstructions).Append('\n');
         int turns = 0, actions = 0, inTok = 0, outTok = 0;
 
         AgentOutcome Outcome(AgentEnd end, string summary) => new(end, summary, turns, actions, clock.Elapsed, inTok, outTok);
@@ -116,8 +131,20 @@ public sealed class AgentRunner
             var tools = _options.Teaching ? ToolCatalog.All.Where(t => ToolCatalog.TeachingSafe.Contains(t.Name)).ToList() : ToolCatalog.All;
             var session = _provider.StartSession(Prompts.System + (_options.Teaching ? Prompts.TeachingAddendum : string.Empty) + Prompts.Preferences(_options.CustomInstructions), tools);
 
-            var first = await Task.Run(() => _observer.Observe(forceFull: true), ct).ConfigureAwait(false);
-            session.AddUser(FirstMessage(goal, first) + InjectionNote(first?.Text), Pixels(first));
+            // Plan while the first screen is read: both take a moment, neither needs the other.
+            var desktop = DesktopContext.Describe(_executor.PreferredBrowser);
+            _seen.Append(desktop);
+            var observing = Task.Run(() => _observer.Observe(forceFull: true), ct);
+            if (_options.PlanFirst)
+            {
+                var (pin, pout) = await MakePlanAsync(goal, desktop, sessionId, ct).ConfigureAwait(false);
+                inTok += pin;
+                outTok += pout;
+            }
+
+            var first = await observing.ConfigureAwait(false);
+            _seen.Append(first?.Text).Append('\n');
+            session.AddUser(FirstMessage(goal, desktop, first) + InjectionNote(first?.Text), Pixels(first));
 
             while (turns < _options.MaxTurns)
             {
@@ -145,12 +172,31 @@ public sealed class AgentRunner
                                 break;
                             }
 
-                            var (result, done) = await _tools.DispatchAsync(call, ct).ConfigureAwait(false);
-                            results.Add(result);
-                            ToolCompleted?.Invoke(call, result);
-                            if (ToolCatalog.Acting.Contains(call.Name) && !result.IsError)
+                            ToolResult result;
+                            (string Summary, bool Success)? done = null;
+                            if (call.Name == ToolCatalog.Plan)
                             {
-                                actions++;
+                                result = UpdatePlan(call);
+                            }
+                            else if (MadeUpLink(call) is { } refused)
+                            {
+                                result = refused;
+                            }
+                            else
+                            {
+                                (result, done) = await _tools.DispatchAsync(call, ct).ConfigureAwait(false);
+                            }
+
+                            results.Add(result);
+                            _seen.Append(result.Text).Append('\n');
+                            ToolCompleted?.Invoke(call, result);
+                            if (ToolCatalog.Acting.Contains(call.Name))
+                            {
+                                _sinceStep++;
+                                if (!result.IsError)
+                                {
+                                    actions++;
+                                }
                             }
 
                             if (done is { } d)
@@ -200,7 +246,8 @@ public sealed class AgentRunner
                     results[^1] = results[^1] with { ImageJpeg = results[^1].ImageJpeg ?? image };
                 }
 
-                var follow = (obs?.Text ?? "<screen>(no window)</screen>") + InjectionNote(obs?.Text);
+                _seen.Append(obs?.Text).Append('\n');
+                var follow = (obs?.Text ?? "<screen>(no window)</screen>") + InjectionNote(obs?.Text) + PlanNote();
                 if (redirect is not null)
                 {
                     follow += $"\nNew instruction from the user (takes priority): {redirect}";
@@ -221,11 +268,16 @@ public sealed class AgentRunner
         }
     }
 
-    private string FirstMessage(string goal, Observation? obs)
+    private string FirstMessage(string goal, string desktop, Observation? obs)
     {
         var sb = new StringBuilder();
         sb.Append("Task from the user: ").Append(goal).Append('\n');
-        sb.Append(DesktopContext.Describe(_executor.PreferredBrowser));
+        sb.Append(desktop);
+        if (_plan is not null)
+        {
+            sb.Append("Your plan for this task, made before you started. Follow it in order; call plan when you start a step, or with new steps if it stops fitting the screen:\n").Append(_plan.Describe());
+        }
+
         if (obs is not null)
         {
             var notes = _memory.Notes(obs.Window.ProcessName);
@@ -246,6 +298,123 @@ public sealed class AgentRunner
         }
 
         return sb.ToString();
+    }
+
+    /// <summary>One tool-free model call for the plan. A failed plan is logged and the task goes on without one.</summary>
+    private async Task<(int In, int Out)> MakePlanAsync(string goal, string desktop, string sessionId, CancellationToken ct)
+    {
+        try
+        {
+            var (plan, inTok, outTok) = await TaskPlanner.MakeAsync(_provider, goal, desktop, _options.CustomInstructions, _options.Teaching, ct).ConfigureAwait(false);
+            if (plan is null)
+            {
+                _log.Append(ActionKind.Session, "plan", "no steps in the reply; going on without a plan", sessionId);
+                return (inTok, outTok);
+            }
+
+            _plan = plan;
+            _log.Append(ActionKind.Session, "plan", string.Join(" | ", plan.Steps.Select((s, i) => $"{i + 1}. {s}")), sessionId);
+            _host.PlanChanged(plan);
+            return (inTok, outTok);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException
+            || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            _log.Append(ActionKind.Session, "plan_failed", ex.GetType().Name + ": " + ex.Message, sessionId);
+            return (0, 0);
+        }
+    }
+
+    /// <summary>The plan tool: start another step, or replace the plan.</summary>
+    private ToolResult UpdatePlan(ToolCall call)
+    {
+        int? step;
+        try
+        {
+            step = new ToolArgs(call.Input).OptionalInt("step");
+        }
+        catch (ToolArgumentException ex)
+        {
+            return new ToolResult(call.Id, ex.Message, IsError: true);
+        }
+
+        var steps = call.Input.ValueKind == System.Text.Json.JsonValueKind.Object && call.Input.TryGetProperty("steps", out var s) ? TaskPlan.StepsFrom(s) : null;
+        if (steps is not null)
+        {
+            _plan = new TaskPlan(steps, step ?? 1);
+            _log.Append(ActionKind.Session, "plan", "new plan: " + string.Join(" | ", _plan.Steps.Select((x, i) => $"{i + 1}. {x}")), _executor.SessionId);
+        }
+        else if (_plan is null)
+        {
+            return new ToolResult(call.Id, "There is no plan yet: call plan with steps (and step 1).", IsError: true);
+        }
+        else if (step is null)
+        {
+            return new ToolResult(call.Id, "Say which step you are starting: step (1 = the first).", IsError: true);
+        }
+        else
+        {
+            _plan.MoveTo(step.Value);
+            _log.Append(ActionKind.Session, "plan_step", _plan.Status(200), _executor.SessionId);
+        }
+
+        _sinceStep = 0;
+        _host.PlanChanged(_plan);
+        var next = _plan.Current < _plan.Steps.Count ? $" Next: {_plan.Steps[_plan.Current]}" : " This is the last step.";
+        return new ToolResult(call.Id, $"On step {_plan.Current} of {_plan.Steps.Count}: {_plan.CurrentStep}.{next}");
+    }
+
+    /// <summary>Refuses launch/open of an address with an ID that never appeared in the task.</summary>
+    private ToolResult? MadeUpLink(ToolCall call)
+    {
+        if (call.Name is not (ToolCatalog.Launch or ToolCatalog.Open))
+        {
+            return null;
+        }
+
+        string? address;
+        try
+        {
+            var args = new ToolArgs(call.Input);
+            address = call.Name == ToolCatalog.Launch ? args.OptionalString("url") ?? args.OptionalString("app") : args.OptionalString("target");
+        }
+        catch (ToolArgumentException)
+        {
+            return null; // the executor reports bad arguments
+        }
+
+        if (LinkCheck.UnseenId(address, _seen.ToString()) is not { } id)
+        {
+            return null;
+        }
+
+        _log.Append(ActionKind.Safety, "made_up_link", address ?? string.Empty, _executor.SessionId);
+        return new ToolResult(call.Id, LinkCheck.Refusal(id), IsError: true);
+    }
+
+    /// <summary>The plan reminder after each turn, and a nudge when one step has taken many actions.</summary>
+    private string PlanNote()
+    {
+        if (_plan is null)
+        {
+            return string.Empty;
+        }
+
+        var note = new StringBuilder();
+        note.Append(CultureInfo.InvariantCulture, $"\n[Plan] You are on step {_plan.Current} of {_plan.Steps.Count}: {_plan.CurrentStep}");
+        if (_plan.Current < _plan.Steps.Count)
+        {
+            note.Append(" (next: ").Append(_plan.Steps[_plan.Current]).Append(')');
+        }
+
+        if (_sinceStep >= StuckAfter)
+        {
+            note.Append(CultureInfo.InvariantCulture, $"\n[Skywin] {_sinceStep} actions since this step started. If it is done, call plan with the next step. If it isn't working, stop trying things at random: call plan with new steps for a different route, or ask_user.");
+            _log.Append(ActionKind.Session, "plan_nudge", _plan.Status(200), _executor.SessionId);
+            _sinceStep = 0;
+        }
+
+        return note.ToString();
     }
 
     private string InjectionNote(string? screenText)

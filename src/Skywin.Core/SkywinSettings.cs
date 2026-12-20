@@ -62,6 +62,9 @@ public sealed record SkywinSettings
     /// <summary>Show Skywin's replies and answers as a card on screen (closable), not only in the panel.</summary>
     public bool ScreenReplies { get; init; } = true;
 
+    /// <summary>Make a short step-by-step plan before acting (one extra model call) and keep the agent on it.</summary>
+    public bool PlanFirst { get; init; } = true;
+
     /// <summary>Seconds a review prompt waits before denying.</summary>
     public int ReviewTimeoutSeconds { get; init; } = 30;
 

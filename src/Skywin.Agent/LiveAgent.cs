@@ -80,7 +80,7 @@ public sealed record LiveOutcome(string Reason, int ToolCalls, int Actions, Time
 public sealed class LiveAgent : IDisposable
 {
     /// <summary>Tools not offered in live mode: the model speaks for itself, and a session has no single "done".</summary>
-    private static readonly HashSet<string> NotLive = new(StringComparer.Ordinal) { ToolCatalog.Say, ToolCatalog.AskUser, ToolCatalog.Done };
+    private static readonly HashSet<string> NotLive = new(StringComparer.Ordinal) { ToolCatalog.Say, ToolCatalog.AskUser, ToolCatalog.Done, ToolCatalog.Plan };
 
     private static readonly string[] XKeys = ["x", "from_x", "to_x"];
     private static readonly string[] YKeys = ["y", "from_y", "to_y"];

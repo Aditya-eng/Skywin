@@ -44,6 +44,7 @@ public partial class MainWindow : Window, IAgentHost
 
     // Card colours the user asked for ("make the text yellow on black"): kept for later cards until Skywin restarts.
     private string? _cardText;
+    private string? _planStatus;
     private string? _cardBackground;
     private bool _spokenSession;
     private readonly string _settingsPath;
@@ -222,6 +223,22 @@ public partial class MainWindow : Window, IAgentHost
         ShowCard(text);
     });
 
+    /// <inheritdoc />
+    public void PlanChanged(TaskPlan plan) => Dispatcher.BeginInvoke(() =>
+    {
+        var fresh = _planStatus is null or "Planning…";
+        _planStatus = plan.Status();
+        AddLine(fresh ? plan.ForUser() : "→ " + plan.Status(200));
+        ShowPillState();
+
+        // The plan sits in the corner while the agent works (plain colours: it isn't an answer);
+        // the agent's own cards and the final answer replace it.
+        if (_settings.ScreenReplies && _overlay is not null)
+        {
+            _card.Show(plan.ForUser(), CardColors.Resolve(null, null), CardPosition.Corner, null);
+        }
+    });
+
     /// <summary>Puts a text card on screen, in the colours asked for now or earlier.</summary>
     private void ShowCard(ScreenText text)
     {
@@ -285,7 +302,8 @@ public partial class MainWindow : Window, IAgentHost
 
         var executor = CreateExecutor();
 
-        var runner = new AgentRunner(provider, _observer, executor, _safety, _log, this, _memory, new AgentOptions { Teaching = _settings.Teaching, CustomInstructions = _settings.CustomInstructions });
+        var runner = new AgentRunner(provider, _observer, executor, _safety, _log, this, _memory, new AgentOptions { Teaching = _settings.Teaching, CustomInstructions = _settings.CustomInstructions, PlanFirst = _settings.PlanFirst });
+        _planStatus = _settings.PlanFirst ? "Planning…" : null;
         runner.ToolCompleted += (call, result) => Dispatcher.BeginInvoke(() => OnToolCompleted(call, result));
         runner.InjectionSuspected += excerpt => Dispatcher.BeginInvoke(() =>
             AddLine("⚠ on-screen text tried to instruct the agent (ignored): " + excerpt));
@@ -774,7 +792,7 @@ public partial class MainWindow : Window, IAgentHost
         var paused = state == SessionState.Paused;
         var status = paused ? "Paused · you have control"
             : _live is { } live ? $"Live · {LiveMinutes()} min{(live.MicMuted ? " · mic muted" : string.Empty)}"
-            : _settings.Teaching ? "Showing you" : "Working";
+            : (_settings.Teaching ? "Showing you" : "Working") + (_runner is not null && _planStatus is not null ? " · " + _planStatus : string.Empty);
         _pill.Show(status, paused, paused ? Color.FromRgb(0xEF, 0x6C, 0x00) : Color.FromRgb(0x2E, 0x7D, 0x32));
     }
 

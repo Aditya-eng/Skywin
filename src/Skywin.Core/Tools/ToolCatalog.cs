@@ -47,6 +47,9 @@ public static class ToolCatalog
 
     /// <summary>Show text on screen in a closable card (answers, notes, lists the user should read).</summary>
     public const string ShowText = "show_text";
+
+    /// <summary>The task's step-by-step plan: mark the step being started, or replace the plan.</summary>
+    public const string Plan = "plan";
     public const string Say = "say";
     public const string Remember = "remember";
     public const string AskUser = "ask_user";
@@ -62,7 +65,7 @@ public static class ToolCatalog
     /// <summary>Tools allowed in teaching mode (point and explain, never act).</summary>
     public static readonly IReadOnlySet<string> TeachingSafe = new HashSet<string>(StringComparer.Ordinal)
     {
-        Look, FindText, CountText, ReadText, ListBookmarks, ListWindows, Wait, Annotate, ClearAnnotations, ShowText, Say, AskUser, Done, Remember,
+        Look, FindText, CountText, ReadText, ListBookmarks, ListWindows, Wait, Annotate, ClearAnnotations, ShowText, Plan, Say, AskUser, Done, Remember,
     };
 
     /// <summary>All tool definitions, in a fixed order (keeps the prompt cache stable).</summary>
@@ -119,6 +122,9 @@ public static class ToolCatalog
               ("position", Enum("Where: top (default), center, bottom or corner", "top", "center", "bottom", "corner")),
               ("id", Int("Optional: element to show it next to")),
               ("text_color", Str("Optional text colour")), ("background", Str("Optional background colour"))), ["text"]),
+        T(Plan, "Your step-by-step plan for this task (you get one before you start). When you start a step, call plan with its number, in the same turn as that step's actions. When the screen isn't what the plan expected or a step failed twice, call plan with steps: a new list for a different route (and step 1, or the step you are on). Never try things at random off the plan.",
+            P(("step", Int("The plan step you are starting now (1 = the first)")),
+              ("steps", StrList("Optional: new short steps, in order, that replace the plan"))), ["step"]),
         T(Say, "Say a short sentence to the user out loud (and show it). Keep it brief.", P(("text", Str("What to say"))), ["text"]),
         T(Remember, "Save a short, reusable note about the current app (e.g. where a setting lives) for future sessions. Never store personal data.",
             P(("note", Str("The note"))), ["note"]),
@@ -156,6 +162,8 @@ public static class ToolCatalog
     private static JsonObject Num(string d) => new() { ["type"] = "number", ["description"] = d };
 
     private static JsonObject Str(string d) => new() { ["type"] = "string", ["description"] = d };
+
+    private static JsonObject StrList(string d) => new() { ["type"] = "array", ["description"] = d, ["items"] = new JsonObject { ["type"] = "string" } };
 
     private static JsonObject Bool(string d) => new() { ["type"] = "boolean", ["description"] = d };
 
