@@ -137,6 +137,23 @@ public sealed class TextCard
     public void Show(string text, (Color Text, Color Background) colors, CardPosition position = CardPosition.Top, (int X, int Y, int W, int H)? near = null)
     {
         Hide();
+        var window = new FloatingWindow(Title, clickThrough: false)
+        {
+            Content = CreateContent(text, colors, out var close),
+            Placement = (size, work) => Place(position, near, size, work),
+        };
+        close.Click += (_, _) =>
+        {
+            Hide();
+            Closed?.Invoke();
+        };
+        _window = window;
+        window.Show();
+    }
+
+    /// <summary>The card's visual (also used to render previews).</summary>
+    internal static FrameworkElement CreateContent(string text, (Color Text, Color Background) colors, out Button close)
+    {
         var fg = Frozen(colors.Text);
         var dim = Frozen(Color.FromArgb(0xB0, colors.Text.R, colors.Text.G, colors.Text.B));
         var body = new TextBox
@@ -156,7 +173,7 @@ public sealed class TextCard
             Cursor = Cursors.IBeam,
             Padding = new Thickness(0),
         };
-        var close = new Button
+        close = new Button
         {
             Content = "×",
             ToolTip = "Close",
@@ -177,9 +194,7 @@ public sealed class TextCard
         stack.Children.Add(header);
         stack.Children.Add(body);
 
-        var window = new FloatingWindow(Title, clickThrough: false)
-        {
-            Content = new Border
+        return new Border
             {
                 Background = Frozen(colors.Background),
                 BorderBrush = Frozen(Color.FromArgb(0x40, 0x80, 0x80, 0x80)),
@@ -189,16 +204,7 @@ public sealed class TextCard
                 Child = stack,
                 Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 18, ShadowDepth = 3, Opacity = 0.45 },
                 Margin = new Thickness(10),
-            },
-            Placement = (size, work) => Place(position, near, size, work),
-        };
-        close.Click += (_, _) =>
-        {
-            Hide();
-            Closed?.Invoke();
-        };
-        _window = window;
-        window.Show();
+            };
     }
 
     /// <summary>Removes the card, if any.</summary>
@@ -274,25 +280,9 @@ public sealed class ControlPill
     {
         if (_window is null)
         {
-            _status = new TextBlock { Foreground = Brushes.White, FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 10, 0) };
-            _pause = MakeButton("Pause");
-            var stop = MakeButton("■ Stop");
-            stop.Background = Frozen(Color.FromRgb(0xC6, 0x28, 0x28));
+            (_card, _status, _pause, var stop) = CreateContent();
             _pause.Click += (_, _) => PauseToggled?.Invoke(_pause.Tag is true);
             stop.Click += (_, _) => StopClicked?.Invoke();
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
-            row.Children.Add(_status);
-            row.Children.Add(_pause);
-            row.Children.Add(stop);
-            _card = new Border
-            {
-                CornerRadius = new CornerRadius(16),
-                Padding = new Thickness(10, 4, 4, 4),
-                Child = row,
-                BorderThickness = new Thickness(2),
-                Background = Frozen(Color.FromArgb(0xE6, 0x1E, 0x1E, 0x1E)),
-                Margin = new Thickness(6),
-            };
             _window = new FloatingWindow(Title, clickThrough: true)
             {
                 Content = _card,
@@ -301,11 +291,40 @@ public sealed class ControlPill
             _window.Show();
         }
 
-        _status!.Text = status;
-        _pause!.Content = paused ? "▶ Resume" : "⏸ Pause";
-        _pause.Tag = paused;
-        _card!.BorderBrush = Frozen(accent);
+        Update(_card!, _status!, _pause!, status, paused, accent);
         _window.ClickThrough = !paused;
+    }
+
+    /// <summary>The pill's visual (also used to render previews).</summary>
+    internal static (Border Card, TextBlock Status, Button Pause, Button Stop) CreateContent()
+    {
+        var status = new TextBlock { Foreground = Brushes.White, FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 10, 0) };
+        var pause = MakeButton("Pause");
+        var stop = MakeButton("■ Stop");
+        stop.Background = Frozen(Color.FromRgb(0xC6, 0x28, 0x28));
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(status);
+        row.Children.Add(pause);
+        row.Children.Add(stop);
+        var card = new Border
+        {
+            CornerRadius = new CornerRadius(16),
+            Padding = new Thickness(10, 4, 4, 4),
+            Child = row,
+            BorderThickness = new Thickness(2),
+            Background = Frozen(Color.FromArgb(0xE6, 0x1E, 0x1E, 0x1E)),
+            Margin = new Thickness(6),
+        };
+        return (card, status, pause, stop);
+    }
+
+    /// <summary>Shows a state on the pill's visual.</summary>
+    internal static void Update(Border card, TextBlock statusText, Button pause, string status, bool paused, Color accent)
+    {
+        statusText.Text = status;
+        pause.Content = paused ? "▶ Resume" : "⏸ Pause";
+        pause.Tag = paused;
+        card.BorderBrush = Frozen(accent);
     }
 
     /// <summary>Removes the pill.</summary>

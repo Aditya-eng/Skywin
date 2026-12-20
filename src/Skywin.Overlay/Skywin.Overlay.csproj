@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Skywin.Tests" />
+    
   </ItemGroup>
 
 </Project>

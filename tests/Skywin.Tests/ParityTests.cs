@@ -278,3 +278,70 @@ public sealed class KillSwitchTimingTests : IDisposable
         Assert.Equal(SessionState.Paused, _c.State);
     }
 }
+
+/// <summary>Renders the on-screen card and bar off screen (to %TEMP%\skywin-preview) to check they draw.</summary>
+public class ScreenCardRenderTests
+{
+    private static readonly string Folder = Path.Combine(Path.GetTempPath(), "skywin-preview");
+
+    [Fact]
+    public void Card_and_bar_render()
+    {
+        Directory.CreateDirectory(Folder);
+        RunSta(() =>
+        {
+            Save(TextCard.CreateContent("He said \"tech\" 20 times in \"I'm Sorry for Starting This\".", CardColors.Resolve(null, null), out _), "card-default.png");
+            Save(TextCard.CreateContent("Step 1: open Home ▸ Conditional Formatting\nStep 2: pick Highlight Cells Rules", CardColors.Resolve("yellow", "navy"), out _), "card-colours.png");
+            var (card, status, pause, _) = ControlPill.CreateContent();
+            ControlPill.Update(card, status, pause, "Working", paused: false, Color.FromRgb(0x2E, 0x7D, 0x32));
+            Save(card, "bar-running.png");
+            var (card2, status2, pause2, _) = ControlPill.CreateContent();
+            ControlPill.Update(card2, status2, pause2, "Paused · you have control", paused: true, Color.FromRgb(0xEF, 0x6C, 0x00));
+            Save(card2, "bar-paused.png");
+        });
+
+        foreach (var name in new[] { "card-default.png", "card-colours.png", "bar-running.png", "bar-paused.png" })
+        {
+            Assert.True(new FileInfo(Path.Combine(Folder, name)).Length > 1000, name);
+        }
+    }
+
+    private static void Save(System.Windows.FrameworkElement element, string name)
+    {
+        var host = new System.Windows.Controls.Border { Background = new SolidColorBrush(Color.FromRgb(0xEE, 0xEE, 0xEE)), Padding = new System.Windows.Thickness(12), Child = element };
+        host.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+        host.Arrange(new System.Windows.Rect(host.DesiredSize));
+        host.UpdateLayout();
+        var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(host.ActualWidth), (int)Math.Ceiling(host.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(host);
+        var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+        using var file = File.Create(Path.Combine(Folder, name));
+        encoder.Save(file);
+    }
+
+    private static void RunSta(Action action)
+    {
+        Exception? error = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                action();
+            }
+#pragma warning disable CA1031 // rethrown on the test thread
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                error = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        if (error is not null)
+        {
+            throw new InvalidOperationException("render failed", error);
+        }
+    }
+}
