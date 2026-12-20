@@ -214,5 +214,17 @@ internal sealed class OverlayHost(Dispatcher ui, ScreenOverlay overlay) : IAgent
         overlay.Annotate(shape, a.X, a.Y, a.Width, a.Height, a.Text, MarkColors.Named(a.Color), a.To);
     });
 
-    public void ClearAnnotations() => ui.BeginInvoke(overlay.Clear);
+    public void ClearAnnotations() => ui.BeginInvoke(() =>
+    {
+        overlay.Clear();
+        _card.Hide();
+    });
+
+    private readonly TextCard _card = new();
+
+    public void ShowText(ScreenText text) => ui.BeginInvoke(() => _card.Show(
+        text.Text,
+        CardColors.Resolve(text.TextColor, text.Background),
+        text.Position switch { "center" => CardPosition.Center, "bottom" => CardPosition.Bottom, "corner" => CardPosition.Corner, _ => CardPosition.Top },
+        text.Near));
 }

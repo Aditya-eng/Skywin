@@ -35,6 +35,16 @@ public partial class MainWindow : Window, IAgentHost
     private readonly Forms.NotifyIcon _tray;
     private readonly VoiceInput _voice;
     private ScreenOverlay? _overlay;
+    private readonly TextCard _card = new();
+    private readonly ControlPill _pill = new();
+    private readonly PanelHotkey _panelHotkey = new();
+    private readonly DispatcherTimer _liveClock = new() { Interval = TimeSpan.FromSeconds(30) };
+    private DateTime _liveStarted;
+    private int _liveReminders;
+
+    // Card colours the user asked for ("make the text yellow on black"): kept for later cards until Skywin restarts.
+    private string? _cardText;
+    private string? _cardBackground;
     private bool _spokenSession;
     private readonly string _settingsPath;
     private SkywinSettings _settings;
@@ -74,6 +84,20 @@ public partial class MainWindow : Window, IAgentHost
         _tray = CreateTray();
         _voice = new VoiceInput(this);
         _voice.HotkeyPressed += () => OnMic(this, new RoutedEventArgs());
+        _panelHotkey.Pressed += OnPanelHotkey;
+        _pill.PauseToggled += paused =>
+        {
+            if (paused)
+            {
+                _safety.Resume();
+            }
+            else
+            {
+                _safety.Pause("Paused from the on-screen bar");
+            }
+        };
+        _pill.StopClicked += () => OnStop(this, new RoutedEventArgs());
+        _liveClock.Tick += (_, _) => OnLiveClock();
         // Get out of the way: minimise when you switch to another window (see TuckIfYouSwitched).
         _tuckTimer.Tick += (_, _) =>
         {
@@ -96,10 +120,18 @@ public partial class MainWindow : Window, IAgentHost
             ShowMode();
             ApplyVoiceSetting();
             _overlay = new ScreenOverlay();
+            if (!_panelHotkey.Register(this))
+            {
+                AddLine(PanelHotkey.Keys + " is used by another app; click the tray icon to open Skywin.");
+            }
+
             GoalBox.Focus();
         };
         Closed += (_, _) =>
         {
+            _card.Hide();
+            _pill.Hide();
+            _panelHotkey.Dispose();
             _overlay?.Dispose();
             _voice.Dispose();
             _tray.Dispose();
@@ -134,6 +166,10 @@ public partial class MainWindow : Window, IAgentHost
     {
         ModelText.Text += (ModelText.Text.Length > 0 ? "\n" : string.Empty) + "🗨 " + text;
         ModelScroll.ScrollToEnd();
+        if (_settings.ScreenReplies)
+        {
+            ShowCard(new ScreenText(text));
+        }
         if (_spokenSession && _settings.SpeakReplies)
         {
             _voice.Say(text);
@@ -172,7 +208,43 @@ public partial class MainWindow : Window, IAgentHost
     });
 
     /// <inheritdoc />
-    public void ClearAnnotations() => Dispatcher.BeginInvoke(() => _overlay?.Clear());
+    public void ClearAnnotations() => Dispatcher.BeginInvoke(() =>
+    {
+        _overlay?.Clear();
+        _card.Hide();
+    });
+
+    /// <inheritdoc />
+    public void ShowText(ScreenText text) => Dispatcher.BeginInvoke(() =>
+    {
+        ModelText.Text += (ModelText.Text.Length > 0 ? "\n" : string.Empty) + "📝 " + text.Text;
+        ModelScroll.ScrollToEnd();
+        ShowCard(text);
+    });
+
+    /// <summary>Puts a text card on screen, in the colours asked for now or earlier.</summary>
+    private void ShowCard(ScreenText text)
+    {
+        if (_overlay is null)
+        {
+            return; // no overlay (e.g. a capture-protected session): the panel shows the text
+        }
+
+        if (text.TextColor is not null || text.Background is not null)
+        {
+            _cardText = text.TextColor;
+            _cardBackground = text.Background;
+        }
+
+        var position = text.Position switch
+        {
+            "center" => CardPosition.Center,
+            "bottom" => CardPosition.Bottom,
+            "corner" => CardPosition.Corner,
+            _ => CardPosition.Top,
+        };
+        _card.Show(text.Text, CardColors.Resolve(_cardText, _cardBackground), position, text.Near);
+    }
 
     // ---- Session ---------------------------------------------------------------------------------
 
@@ -198,6 +270,7 @@ public partial class MainWindow : Window, IAgentHost
 
         _spokenSession = spoken;
         _overlay?.Clear(); // teaching marks stay up after a task until the next one starts
+        _card.Hide();
 
         IModelProvider provider;
         try
@@ -232,7 +305,7 @@ public partial class MainWindow : Window, IAgentHost
             PreviewDelay = _settings.DryRun ? TimeSpan.FromMilliseconds(1200) : speed.Preview,
             AfterActionDelay = speed.After,
             // A point under the panel: move the panel out of the way instead of failing the action.
-            IsBlockedPoint = (x, y) => WindowList.IsOwn(WindowList.RootAt(x, y)) && !TuckForAgent(x, y),
+            IsBlockedPoint = (x, y) => WindowList.IsOwn(WindowList.RootAt(x, y)) && !TuckForAgent(x, y) && !HideCardForAgent(x, y),
         };
         var executor = new ActionExecutor(_observer, _safety, new DefaultRiskPolicy(_settings), _log, options)
         {
@@ -281,6 +354,7 @@ public partial class MainWindow : Window, IAgentHost
         }
 
         _overlay?.Clear();
+        _card.Hide();
         var executor = CreateExecutor();
         var live = new LiveAgent(_observer, executor, _log, this, _memory, audio, new LiveOptions
         {
@@ -311,6 +385,9 @@ public partial class MainWindow : Window, IAgentHost
             OnToolCompleted(call, result);
         });
         _live = live;
+        _liveStarted = DateTime.UtcNow;
+        _liveReminders = 0;
+        _liveClock.Start();
 
         ModelText.Text = string.Empty;
         _spokenSession = false; // the live model speaks for itself
@@ -337,6 +414,11 @@ public partial class MainWindow : Window, IAgentHost
         audio?.Dispose();
         live.Dispose();
         _live = null;
+        await Dispatcher.BeginInvoke(() =>
+        {
+            _liveClock.Stop();
+            MicButton.Content = "🎤 Talk";
+        });
         _safety.Stop(reason);
         await Dispatcher.BeginInvoke(() => VoiceText.Visibility = Visibility.Collapsed);
     }
@@ -407,6 +489,16 @@ public partial class MainWindow : Window, IAgentHost
 
     private async void OnMic(object sender, RoutedEventArgs e)
     {
+        if (_live is { } live)
+        {
+            // Live mode always listens; the mic button (and Ctrl+Alt+Space) mutes it so you can type instead.
+            live.MicMuted = !live.MicMuted;
+            MicButton.Content = live.MicMuted ? "🎤 Unmute" : "🔇 Mute mic";
+            AddLine(live.MicMuted ? "mic muted: type in the box below; press again to talk" : "mic on: Skywin is listening");
+            ShowPillState();
+            return;
+        }
+
         if (!_settings.Voice)
         {
             return;
@@ -612,7 +704,16 @@ public partial class MainWindow : Window, IAgentHost
         StartButton.IsEnabled = !active;
         LiveButton.IsEnabled = !active || _live is not null;
         LiveButton.Content = _live is not null && active ? "■ Live" : "● Live";
-        MicButton.IsEnabled = _live is null;
+        MicButton.IsEnabled = true;
+        if (_live is not null && active)
+        {
+            MicButton.Content = _live.MicMuted ? "🎤 Unmute" : "🔇 Mute mic";
+            MicButton.Visibility = Visibility.Visible;
+        }
+        else if (!active)
+        {
+            MicButton.Visibility = _settings.Voice ? Visibility.Visible : Visibility.Collapsed;
+        }
         GoalBox.IsEnabled = !active;
         SettingsButton.IsEnabled = !active;
         RedirectRow.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
@@ -657,6 +758,81 @@ public partial class MainWindow : Window, IAgentHost
         }
 
         _shownState = state;
+        ShowPillState();
+    }
+
+    /// <summary>The on-screen bar: up while a session runs or is paused (and the overlay is available).</summary>
+    private void ShowPillState()
+    {
+        var state = _safety.State;
+        if (_overlay is null || state is not (SessionState.Running or SessionState.Paused))
+        {
+            _pill.Hide();
+            return;
+        }
+
+        var paused = state == SessionState.Paused;
+        var status = paused ? "Paused · you have control"
+            : _live is { } live ? $"Live · {LiveMinutes()} min{(live.MicMuted ? " · mic muted" : string.Empty)}"
+            : _settings.Teaching ? "Showing you" : "Working";
+        _pill.Show(status, paused, paused ? Color.FromRgb(0xEF, 0x6C, 0x00) : Color.FromRgb(0x2E, 0x7D, 0x32));
+    }
+
+    private int LiveMinutes() => (int)(DateTime.UtcNow - _liveStarted).TotalMinutes;
+
+    /// <summary>Live mode keeps listening (and using the model quota) until stopped: remind every 15 minutes.</summary>
+    private void OnLiveClock()
+    {
+        if (_live is null)
+        {
+            _liveClock.Stop();
+            return;
+        }
+
+        ShowPillState();
+        var minutes = LiveMinutes();
+        if (minutes >= (_liveReminders + 1) * LiveReminderMinutes)
+        {
+            _liveReminders = minutes / LiveReminderMinutes;
+            var note = string.Create(CultureInfo.InvariantCulture, $"Live mode has been on for {minutes} minutes. It keeps listening and using your Gemini quota until you press Stop (or Esc twice).");
+            AddLine(note);
+            ShowCard(new ScreenText(note, "corner"));
+        }
+    }
+
+    /// <summary>Minutes between live-mode reminders.</summary>
+    internal const int LiveReminderMinutes = 15;
+
+    /// <summary>The agent is about to click where Skywin's own text card is: take the card away instead of failing.</summary>
+    private bool HideCardForAgent(int x, int y)
+    {
+        var root = WindowList.RootAt(x, y);
+        return Dispatcher.Invoke(() =>
+        {
+            if (!_card.Owns(root))
+            {
+                return false;
+            }
+
+            _card.Hide();
+            AddLine("note closed: it was over what Skywin is clicking");
+            return true;
+        });
+    }
+
+    /// <summary>Ctrl+Alt+Enter: show the panel with the cursor in the right box.</summary>
+    private void OnPanelHotkey()
+    {
+        ShowPanel();
+        if (_safety.State is SessionState.Running or SessionState.Paused)
+        {
+            RedirectBox.Focus();
+        }
+        else
+        {
+            GoalBox.Focus();
+            GoalBox.SelectAll();
+        }
     }
 
     /// <summary>

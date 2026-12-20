@@ -525,9 +525,12 @@ public sealed class LiveAgent : IDisposable
         }
     }
 
+    /// <summary>While true, the microphone is ignored (the user is typing instead of talking).</summary>
+    public bool MicMuted { get; set; }
+
     private void OnMic(float[] samples)
     {
-        if (_options.EchoGuard && IsPlaying())
+        if (MicMuted || (_options.EchoGuard && IsPlaying()))
         {
             lock (_micBuffer)
             {

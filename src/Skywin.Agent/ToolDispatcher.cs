@@ -124,6 +124,12 @@ public sealed class ToolDispatcher
                     _host.Annotate(ResolveAnnotation(args));
                     return (new ToolResult(call.Id, "drawn"), null);
 
+                case ToolCatalog.ShowText:
+                    var shown = ResolveScreenText(args);
+                    _host.ShowText(shown);
+                    _log.Append(ActionKind.Tool, call.Name, shown.Text.Length <= 200 ? shown.Text : shown.Text[..200] + "…", _executor.SessionId);
+                    return (new ToolResult(call.Id, "shown on screen"), null);
+
                 case ToolCatalog.ClearAnnotations:
                     _host.ClearAnnotations();
                     return (new ToolResult(call.Id, "cleared"), null);
@@ -215,6 +221,39 @@ public sealed class ToolDispatcher
     private static readonly HashSet<string> Shapes = new(StringComparer.Ordinal) { "circle", "box", "highlight", "arrow", "line", "label", "step" };
 
     /// <summary>Turns annotate arguments into screen geometry.</summary>
+    /// <summary>Most characters shown in one on-screen card.</summary>
+    internal const int MaxScreenText = 4000;
+
+    internal ScreenText ResolveScreenText(ToolArgs args)
+    {
+        var text = args.Text("text").Trim();
+        if (text.Length == 0)
+        {
+            throw new ToolArgumentException("text is empty");
+        }
+
+        if (text.Length > MaxScreenText)
+        {
+            text = text[..MaxScreenText] + "…";
+        }
+
+        var position = args.OptionalString("position")?.ToLowerInvariant() switch
+        {
+            "center" or "centre" or "middle" => "center",
+            "bottom" => "bottom",
+            "corner" => "corner",
+            _ => "top",
+        };
+        (int X, int Y, int W, int H)? near = null;
+        if (args.OptionalInt("id") is { } id)
+        {
+            var n = _observer.Find(id) ?? throw new ToolArgumentException($"#{id} is not on the current screen");
+            near = (n.Bounds.X, n.Bounds.Y, n.Bounds.Width, n.Bounds.Height);
+        }
+
+        return new ScreenText(text, position, near, args.OptionalString("text_color"), args.OptionalString("background"));
+    }
+
     internal Annotation ResolveAnnotation(ToolArgs args)
     {
         var shape = args.Text("shape");

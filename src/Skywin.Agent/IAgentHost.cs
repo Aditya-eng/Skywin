@@ -11,6 +11,14 @@ namespace Skywin.Agent;
 /// <param name="To">Far end of an arrow or line: a point (size 0) or an element's bounds.</param>
 public sealed record Annotation(string Shape, int X, int Y, int Width, int Height, string? Text, string? Color = null, (int X, int Y, int W, int H)? To = null);
 
+/// <summary>Text the agent wants shown on screen in a closable card.</summary>
+/// <param name="Text">What to show.</param>
+/// <param name="Position">top, center, bottom or corner.</param>
+/// <param name="Near">An element's bounds to sit next to, or null.</param>
+/// <param name="TextColor">Requested text colour (name or #RRGGBB), or null.</param>
+/// <param name="Background">Requested background colour, or null.</param>
+public sealed record ScreenText(string Text, string Position = "top", (int X, int Y, int W, int H)? Near = null, string? TextColor = null, string? Background = null);
+
 /// <summary>UI services the agent uses: talking to the user and drawing on screen.</summary>
 public interface IAgentHost
 {
@@ -28,6 +36,9 @@ public interface IAgentHost
 
     /// <summary>Removes all marks.</summary>
     void ClearAnnotations();
+
+    /// <summary>Shows text on screen in a closable card (hosts without a screen just say it).</summary>
+    void ShowText(ScreenText text) => Say(text.Text);
 }
 
 /// <summary>A host that does nothing (tests, headless runs).</summary>

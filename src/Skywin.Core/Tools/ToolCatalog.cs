@@ -44,6 +44,9 @@ public static class ToolCatalog
     public const string Wait = "wait";
     public const string Annotate = "annotate";
     public const string ClearAnnotations = "clear_annotations";
+
+    /// <summary>Show text on screen in a closable card (answers, notes, lists the user should read).</summary>
+    public const string ShowText = "show_text";
     public const string Say = "say";
     public const string Remember = "remember";
     public const string AskUser = "ask_user";
@@ -59,7 +62,7 @@ public static class ToolCatalog
     /// <summary>Tools allowed in teaching mode (point and explain, never act).</summary>
     public static readonly IReadOnlySet<string> TeachingSafe = new HashSet<string>(StringComparer.Ordinal)
     {
-        Look, FindText, CountText, ReadText, ListBookmarks, ListWindows, Wait, Annotate, ClearAnnotations, Say, AskUser, Done, Remember,
+        Look, FindText, CountText, ReadText, ListBookmarks, ListWindows, Wait, Annotate, ClearAnnotations, ShowText, Say, AskUser, Done, Remember,
     };
 
     /// <summary>All tool definitions, in a fixed order (keeps the prompt cache stable).</summary>
@@ -110,7 +113,12 @@ public static class ToolCatalog
               ("to_id", Int("arrow/line: element to point at")), ("to_x", Int("arrow/line: end x")), ("to_y", Int("arrow/line: end y")),
               ("color", Enum("Colour, default pink", "pink", "blue", "green", "orange", "red", "yellow", "purple")),
               ("text", Str("Short label shown next to the mark"))), ["shape"]),
-        T(ClearAnnotations, "Remove all drawings from the screen.", P(), []),
+        T(ClearAnnotations, "Remove all drawings and on-screen text from the screen.", P(), []),
+        T(ShowText, "Show text on screen in a card the user can read, copy and close (×): an answer, a result, a list, a note, instructions. Use it whenever the user should read something, or asks you to write/show it on screen. One card at a time; a new one replaces it. If the user asks for other colours, pass text_color and background (names like white, black, yellow, navy, or #RRGGBB).",
+            P(("text", Str("The text to show (keep it short; line breaks allowed)")),
+              ("position", Enum("Where: top (default), center, bottom or corner", "top", "center", "bottom", "corner")),
+              ("id", Int("Optional: element to show it next to")),
+              ("text_color", Str("Optional text colour")), ("background", Str("Optional background colour"))), ["text"]),
         T(Say, "Say a short sentence to the user out loud (and show it). Keep it brief.", P(("text", Str("What to say"))), ["text"]),
         T(Remember, "Save a short, reusable note about the current app (e.g. where a setting lives) for future sessions. Never store personal data.",
             P(("note", Str("The note"))), ["note"]),
