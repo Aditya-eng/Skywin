@@ -35,7 +35,7 @@ Skywin is a desktop agent for Windows 10 and 11. Tell it what you want ("open my
 
 No account, no subscription, no telemetry. It is set up for **Google Gemini out of the box**: paste a free key and go. You can switch to your own Claude or OpenAI key, or to a local model through Ollama or LM Studio, in which case nothing leaves your PC.
 
-> **Status: 0.5.1, early.** It works daily on the developer's machine and is tested end to end with real models (see [Benchmarks](#benchmarks)). Expect rough edges and please [report them](https://github.com/Aditya-eng/Skywin/issues).
+> **Status: 0.5.2, early.** It works daily on the developer's machine and is tested end to end with real models (see [Benchmarks](#benchmarks)). Expect rough edges and please [report them](https://github.com/Aditya-eng/Skywin/issues).
 
 ## Contents
 
@@ -45,7 +45,7 @@ No account, no subscription, no telemetry. It is set up for **Google Gemini out 
 
 | Platform | Download | Notes |
 | --- | --- | --- |
-| Windows 10 / 11 (x64) | [**Skywin-0.5.1-win-x64.zip**](https://github.com/Aditya-eng/Skywin/releases/download/v0.5.1/Skywin-0.5.1-win-x64.zip) | Portable and self-contained: no installer, no .NET needed (~100 MB) |
+| Windows 10 / 11 (x64) | [**Skywin-0.5.2-win-x64.zip**](https://github.com/Aditya-eng/Skywin/releases/download/v0.5.2/Skywin-0.5.2-win-x64.zip) | Portable and self-contained: no installer, no .NET needed (~100 MB) |
 | All versions | [Releases page](https://github.com/Aditya-eng/Skywin/releases) | Each release lists its changes and the zip's SHA-256 |
 | From source | [Build from source](#build-from-source) | .NET 10 SDK |
 
@@ -89,6 +89,7 @@ API keys are stored in Windows Credential Manager (encrypted with your Windows l
 - **Reads whole pages and counts exactly**: `read_text` and `count_text` read a page, transcript or document including the parts scrolled off screen, by section. Counts are exact, not guessed by the model, and text you typed into a search box is ignored.
 
 ### Acts in your apps
+- **Plans first, then acts**: before touching anything it writes a short step-by-step plan (shown in the corner and on the control bar) and works through it in order. If a step stops working it makes a new plan instead of clicking around, and a link it never saw (a "remembered" video address) is refused rather than opened.
 - **Direct actions**: press buttons, set fields, tick boxes, pick list items, expand menus through UI Automation. It uses real mouse and keyboard input when needed (with tagged input, so it never mistakes itself for you).
 - **Uses the app you name**: say Chrome and it opens Chrome, never Edge or your default browser. "Open Chrome as Sam" opens that profile directly, matched by name, account or email on your PC.
 - **Browsers**: opens websites directly, in private/incognito windows on request, and can open one of your bookmarks (read locally from your browser's bookmark file).
@@ -264,6 +265,7 @@ Dev laptop, December 2026.
 - **Step mode with `gemini-3.5-flash-lite`**:
   - 5/5 suite tasks, median 5.3 s per task.
   - The two test prompts in [Things to try](#things-to-try) take 6–19 s, and the answers were checked independently.
+  - With plan-first (0.5.2), "Open the latest MKHD video in Brave and tell me how many times he says the word tech. Put the answer on screen in white on blue" finishes in 22–27 s with 4–8 actions, following its plan step by step.
 - **Live mode with `gemini-3.8-live`**: typed requests 5/5, **median 1.1 s from request to done**, with the first action about 0.6 s after the request.
 
 Run them yourself with any model: `bench/Skywin.Tasks`, `bench/Skywin.Bench`.

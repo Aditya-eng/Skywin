@@ -2,6 +2,32 @@
 
 Handoff notes so work can stop and resume cleanly. Newest first.
 
+## 2026-12-20 · v0.5.2: plan before acting
+
+The user ran "Open the latest MKHD video in Brave and tell me how many times he says the word tech. Put the answer on screen in white on blue" in the downloaded 0.5.1. It "randomly clicks whatever it sees": the local action log showed Brave's media-control button, Play, `j`, "More actions", Settings, and three `launch` calls with made-up `watch?v=` IDs. That run took 32 turns and 144 s, and it reported 7 from a different video. The right answer is 20: "I'm Sorry for Starting This" is the newest upload in MKBHD's public feed.
+
+Causes, from the log and a replay on desktop 2:
+1. No plan. Flash-Lite lost the YouTube route buried in the long system prompt.
+2. `click_text "...more"` matched Brave's toolbar button "Control your music, videos, and more" (85, whole word) while the page was still loading.
+3. After a scroll, "Show transcript" had moved, and `Target()` fell back to the smallest clickable under its old spot (a "Views" list item).
+4. The model guessed video links.
+
+Changes:
+- **Planner**: `TaskPlanner.MakeAsync` is one tool-free call (`Prompts.Planner`: rules plus known routes for YouTube, bookmarks, Gmail and apps). It runs while the first screen is read. The steps (2–8, parsed from numbered or bulleted lines) go into the first message as `<plan>` and into a `[Plan] You are on step N` line after every turn. If planning fails, the task goes on without a plan. Setting `PlanFirst` (default on).
+- **Tool schema change**: new `plan` tool (`step`, optional `steps` array). It marks the step being started, or replaces the plan. Calling it again for the same step doesn't reset the count. After `AgentRunner.StuckAfter` (6) acting calls on one step, the model is told to re-plan or `ask_user`. The tool is not offered in live mode or MCP; `ToolDispatcher` answers it with "noted".
+- **LinkCheck**: `launch`/`open` addresses whose path, query or fragment holds an ID-like part (letters and digits mixed, 6+) are refused unless that part appeared in the request, a screen or a tool result. Search words (`q`, `search_query`, …) are exempt.
+- **ScreenSearch**: `TextMatcher.IsFragment` covers a 1–2 word query inside a label with 3+ more words, not at its start. Such matches score at most `FragmentScore` (65). `click_text` waits and looks again, then refuses rather than clicking only fragments. `Target()` re-finds a moved clickable by role and name and never substitutes an unrelated element; `click_text` re-searches once when the target moved.
+- Prompts: never count with the find bar; bookmarks get a single launch. The app shows plan cards, a "Step n/m" pill and rate-limit waits; the bench `--goal` mode prints them (`--no-plan` to compare).
+
+Verified on desktop 2 with `gemini-3.5-flash-lite` and the user's exact prompt, from a clean desktop:
+- Before the matcher fixes: the plan was followed, but "...more" hit the media button. 189 s; the count was right (20).
+- After: runs 2, 6, 7 and 8 gave **20** in white on blue, in 40, 27, 22 and 24 s with 4–6 actions.
+- Run 5 used ctrl+F and got 21. The prompts were fixed, and runs 7 and 8 came after that fix.
+- The bookmark goal passed twice (list_bookmarks, one private launch, scroll).
+- 266 headless tests and 9 agent desktop tests pass.
+
+Next: watch for the model calling `plan` with the same step every turn (harmless, but it uses tokens). Consider having the planner see a compact form of the first screen for screen-dependent tasks.
+
 ## 2026-12-20 · v0.5.1: Talk without a download
 
 The user reported that Talk "requires Hugging Face": push-to-talk used only Whisper, which first downloads a ggml model (75–466 MB) from Hugging Face. That is slow or impossible on a poor connection.

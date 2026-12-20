@@ -2,6 +2,14 @@
 
 All notable changes to Skywin. Dates are when the version was finished. The detailed development log is in [docs/progress.md](docs/progress.md).
 
+## 0.5.2 (2026-12-20)
+
+- **Plans before acting.** Every task starts with a short numbered plan, made with one extra model call before anything moves (Settings → "Plan the steps before acting", on by default). The plan shows in the corner of the screen and on the control bar ("Step 2/5 · …"), and the agent marks each step as it starts it. If one step takes six actions it is told to re-plan or ask instead of trying things at random.
+- **No made-up links.** A web address with an ID that never appeared on screen or in the request (a "remembered" video link) is refused instead of opened.
+- **click_text no longer clicks the wrong "more"**: a short query found only inside a longer label (Brave's "Control your music, videos, and more" for YouTube's "...more") is a weak match and is never clicked on its own. A button that moves while the page scrolls is found again by name instead of clicking whatever is now under its old spot.
+- Counting always uses `count_text` (the browser's find bar counts the whole page and gave 21 instead of 20).
+- The panel says when it is waiting out the model's rate limit instead of looking stuck.
+
 ## 0.5.1 (2026-12-20)
 
 - **Talk works without downloading anything.** Push-to-talk can now use:

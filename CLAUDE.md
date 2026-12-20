@@ -74,6 +74,7 @@ Tool surface the model sees (keep it small and typed):
 - `focus_window(query)`, `launch(app)`, `open(path_or_url)`
 - `annotate(shape, target, text)`, `say(text)`
 - `wait_for(condition, timeout)`: wait on a UIA event or frame change, never a blind sleep
+- `plan(step, steps)`: a short plan is made with one tool-free call before acting; the model marks the step it starts or replaces the plan, and is nudged to re-plan after 6 actions on one step
 - `ask_user(question)`, `done(summary)`
 
 Input goes through `SendInput`. Every injected event carries `dwExtraInfo = InputSignature.AgentTag` (0x534B5957, "SKYW"). Our hooks treat any event without that tag as the human, even if the OS marks it injected (on-screen keyboards and remote-desktop tools inject too). Any new code that calls `SendInput` must set the tag, or the agent will pause itself.
@@ -182,6 +183,7 @@ docs/progress.md       handoff log
 - 2026-12-17: M6 + M7 done: click-through overlay hidden from capture (banner, cursor ring, action previews, teaching marks); review gates, injection scanner and per-app lists (126 tests). Next step: M8.
 - 2026-12-17: M8 done except a realtime provider: `wait until_text`, local model detection, per-app memory (128 tests). Next step: M9.
 - 2026-12-17: M9 done: task-suite benchmark (scripted: 15/15, 0.33 s per turn), publish script + zip, winget templates, CI workflow, README (129 tests). All milestones done except a realtime provider. Next step: run against a live model (see `docs/progress.md`).
+- 2026-12-20: v0.5.2: plan before acting (one tool-free planning call, `plan` tool, re-plan nudge after 6 actions on a step), made-up links refused, click_text never clicks a word inside a longer label alone and re-finds moved buttons (266 non-interactive tests). Tool schema changed.
 - 2026-12-20: v0.5.0: Skydive core-feature parity (gap table in `docs/progress.md`): `show_text` tool and replies in a closable on-screen card (colours on request, kept for later cards); on-screen Pause/Resume/Stop bar (click-through while acting); Ctrl+Alt+Enter opens the panel; custom instructions; action speed deliberate/balanced/fast; live mic mute; 15-minute live reminders; Esc twice within 1 s; "show me where" points instead of acting (208 non-interactive tests). Tool schema changed.
 - 2026-12-20: v0.4.0: count_text/read_text (whole page incl. off-screen, by section, exact word counts), list_bookmarks, launch url/private, glimpse of what is just below the fold, click_text scrolls to off-screen matches, old screens trimmed, rate limits waited out. Both user test goals (newest MKBHD video "tech" count; private window + random bookmark + scroll) pass end to end with Gemini Flash-Lite in 6–19 s, answers verified (173 non-interactive tests). Tool schema changed.
 - 2026-12-19: v0.3.0: click_text/find_text "eyes" (all visible windows + Windows OCR, front window first, refuses to guess between equal matches), browser routing (the named browser wins; URLs open in it) and launch profile by name/email; COM registration crash fixed; panel shows version and warns about newer builds (154 non-interactive tests). Tool schema changed.
