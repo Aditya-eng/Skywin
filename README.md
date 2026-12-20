@@ -35,7 +35,7 @@ Skywin is a desktop agent for Windows 10 and 11. Tell it what you want ("open my
 
 No account, no subscription, no telemetry. It is set up for **Google Gemini out of the box**: paste a free key and go. You can switch to your own Claude or OpenAI key, or to a local model through Ollama or LM Studio, in which case nothing leaves your PC.
 
-> **Status: 0.5.0, early.** It works daily on the developer's machine and is tested end to end with real models (see [Benchmarks](#benchmarks)). Expect rough edges and please [report them](https://github.com/Aditya-eng/Skywin/issues).
+> **Status: 0.5.1, early.** It works daily on the developer's machine and is tested end to end with real models (see [Benchmarks](#benchmarks)). Expect rough edges and please [report them](https://github.com/Aditya-eng/Skywin/issues).
 
 ## Contents
 
@@ -45,7 +45,7 @@ No account, no subscription, no telemetry. It is set up for **Google Gemini out 
 
 | Platform | Download | Notes |
 | --- | --- | --- |
-| Windows 10 / 11 (x64) | [**Skywin-0.5.0-win-x64.zip**](https://github.com/Aditya-eng/Skywin/releases/download/v0.5.0/Skywin-0.5.0-win-x64.zip) | Portable and self-contained: no installer, no .NET needed (~100 MB) |
+| Windows 10 / 11 (x64) | [**Skywin-0.5.1-win-x64.zip**](https://github.com/Aditya-eng/Skywin/releases/download/v0.5.1/Skywin-0.5.1-win-x64.zip) | Portable and self-contained: no installer, no .NET needed (~100 MB) |
 | All versions | [Releases page](https://github.com/Aditya-eng/Skywin/releases) | Each release lists its changes and the zip's SHA-256 |
 | From source | [Build from source](#build-from-source) | .NET 10 SDK |
 
@@ -74,7 +74,10 @@ API keys are stored in Windows Credential Manager (encrypted with your Windows l
 
 ### Talk or type
 - **Live mode** (**● Live**): talk to Skywin and it starts acting while you are still speaking, and answers out loud. Your voice and the screen (about one frame a second, more when it changes) stream to Gemini Live.
-- **Push to talk**: press **Ctrl+Alt+Space** or **🎤 Talk**. Speech is recognised on your PC by Whisper (downloaded once, after asking).
+- **Push to talk**: press **Ctrl+Alt+Space** or **🎤 Talk**. You can choose the speech recognition in Settings, and nothing needs downloading by default:
+  - **Gemini** (the default when you have a Gemini key): uses the same free key, takes about 2 s per sentence, and understands Hindi and other languages. Audio goes to Google.
+  - **Windows** built-in recognizer: offline, with no download, but less accurate.
+  - **Whisper**: offline and accurate, after a one-time model download (75–466 MB).
 - **Type** a task in the panel. **Ctrl+Alt+Enter** opens the panel from anywhere with the cursor in the task box.
 - **Change course mid-task**: type in the **Tell** box or speak, and the task adjusts without starting over. In live mode, **🔇 Mute mic** (or Ctrl+Alt+Space) lets you switch to typing.
 - **Spoken replies** with Windows' built-in voices (optional).
@@ -142,7 +145,7 @@ API keys are stored in Windows Credential Manager (encrypted with your Windows l
 | What is sent | The task and the working window's text (a screenshot only when needed), only to the model you chose | A live video of the entire desktop, including other windows and monitors, plus microphone audio, to OpenAI |
 | Hide apps from the agent | **Yes**: blocked-app list, password managers blocked by default | No app-level blackout zones |
 | Stored data | A local action log you can open or delete; no screenshots or audio | OpenAI says it doesn't store screen video or audio; transcripts, screen summaries and action records may be kept for 30 days when a safety check flags a session |
-| Voice and text, switch mid-task | Yes (live mode: Gemini Live; push-to-talk: local Whisper) | Yes |
+| Voice and text, switch mid-task | Yes (live mode: Gemini Live; push-to-talk: Gemini, Windows or local Whisper) | Yes |
 | Acts while you're still talking | Yes, in live mode | Yes |
 | Draws and teaches on screen | Yes | Yes |
 | Answers as on-screen text, custom colours | Yes | Yes |
@@ -165,7 +168,7 @@ Skywin itself is free for personal and commercial use. What you pay depends only
 | --- | --- | --- |
 | The app, every feature, future updates | Gemini API free tier (step mode and live mode), rate-limited by Google | Anthropic Claude, OpenAI, OpenRouter, Gemini paid tier, billed by the provider |
 | Local models through Ollama, LM Studio, llama.cpp or vLLM: no cost, no limits, nothing leaves your PC | | |
-| Local speech recognition (Whisper) and Windows voices | | |
+| Speech recognition (Windows built-in, or local Whisper) and Windows voices | Speech recognition with Gemini (the same free key) | |
 
 Skydive, for comparison, has no free tier: it needs a ChatGPT Pro or Business Premium subscription and counts against that plan's weekly allowance.
 
@@ -239,7 +242,7 @@ Both modes share one tool dispatcher and one safety layer. Design notes are in [
 
 ## Tech stack
 
-C# / .NET 10, WPF (panel, overlay, cards), Windows UI Automation (UIA3 COM interop), Win32 `SendInput` and low-level hooks, GDI capture, Windows.Media.Ocr, NAudio (WASAPI), Whisper.net (whisper.cpp), System.Speech, the Anthropic C# SDK, an OpenAI-compatible HTTP client, Gemini Live over WebSocket, Windows Credential Manager (DPAPI), and xUnit.
+C# / .NET 10, WPF (panel, overlay, cards), Windows UI Automation (UIA3 COM interop), Win32 `SendInput` and low-level hooks, GDI capture, Windows.Media.Ocr, NAudio (WASAPI), Gemini / Windows (System.Speech) / Whisper.net (whisper.cpp) speech recognition, System.Speech, the Anthropic C# SDK, an OpenAI-compatible HTTP client, Gemini Live over WebSocket, Windows Credential Manager (DPAPI), and xUnit.
 
 | Project | What it does |
 | --- | --- |
@@ -248,7 +251,7 @@ C# / .NET 10, WPF (panel, overlay, cards), Windows UI Automation (UIA3 COM inter
 | `Skywin.Perception` | UI Automation snapshots and diffs, window list, capture, OCR, page text |
 | `Skywin.Actuation` | Input injection, UIA pattern actions, window control, browsers, executor |
 | `Skywin.Safety` | Kill switch, takeover detection, risk policy |
-| `Skywin.Voice` | Microphone, voice activity detection, Whisper, Windows voices |
+| `Skywin.Voice` | Microphone, voice activity detection, speech recognition (Gemini, Windows, Whisper), Windows voices |
 | `Skywin.Overlay` | Click-through overlay, text cards, control bar, approval prompt |
 | `Skywin.Providers` | Anthropic, OpenAI-compatible and Gemini Live clients, local model detection |
 | `Skywin.Mcp` | MCP server exe (not in release zips yet) |
@@ -268,7 +271,7 @@ Run them yourself with any model: `bench/Skywin.Tasks`, `bench/Skywin.Bench`.
 ## Roadmap
 
 - [x] Step mode with any model (Gemini by default), local models
-- [x] Live voice mode (Gemini Live), push-to-talk with local Whisper
+- [x] Live voice mode (Gemini Live), push-to-talk with Gemini, Windows or local Whisper speech recognition
 - [x] Review gates, prompt-injection flagging, per-app block lists
 - [x] On-screen answers, control bar, custom instructions, action speed
 - [ ] Release the MCP server (Claude Code, Codex and other agents drive Windows through Skywin)
@@ -289,7 +292,7 @@ Yes. Skywin is MIT-licensed, with no paid tier, account or usage cap. You only p
 <details>
 <summary><b>Can it run completely offline?</b></summary>
 
-Yes. Use a local model (Ollama, LM Studio, llama.cpp, vLLM) for the agent and local Whisper for speech. Screen reading, OCR and voices are built into Windows. Live voice mode currently needs Gemini.
+Yes. Use a local model (Ollama, LM Studio, llama.cpp, vLLM) for the agent, and set Settings → Speech recognition to **windows** (built in) or **whisper** (one-time download). Screen reading, OCR and voices are built into Windows. Live voice mode currently needs Gemini.
 </details>
 
 <details>

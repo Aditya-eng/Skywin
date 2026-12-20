@@ -2,6 +2,14 @@
 
 All notable changes to Skywin. Dates are when the version was finished. The detailed development log is in [docs/progress.md](docs/progress.md).
 
+## 0.5.1 (2026-12-20)
+
+- **Talk works without downloading anything.** Push-to-talk can now use:
+  - **Gemini** speech recognition (the default when you have a Gemini key): the same free key, about 2 s per sentence, any language;
+  - **Windows'** built-in recognizer (offline, nothing to download);
+  - **Whisper** as before (offline, one-time download from Hugging Face, now only when you pick it or nothing else is available).
+- Choose it in Settings → Speech recognition (auto, gemini, windows, whisper).
+
 ## 0.5.0 (2026-12-20)
 
 Skydive core-feature parity.

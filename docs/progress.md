@@ -2,6 +2,22 @@
 
 Handoff notes so work can stop and resume cleanly. Newest first.
 
+## 2026-12-20 · v0.5.1: Talk without a download
+
+The user reported that Talk "requires Hugging Face": push-to-talk used only Whisper, which first downloads a ggml model (75–466 MB) from Hugging Face. That is slow or impossible on a poor connection.
+
+- `Skywin.Voice/SpeechEngines.cs`:
+  - `ISpeechTranscriber`, implemented by `WhisperTranscriber`, `GeminiTranscriber` and `WindowsTranscriber`.
+  - `SpeechEngines.Choose`: "auto" picks Gemini when there is a Gemini key, else Whisper if already downloaded, else Windows' recognizer, else Whisper (which asks before downloading).
+- **Gemini**: one `generateContent` call per utterance, with WAV inline. `thinkingLevel: minimal` cut a sentence from 3–19 s to about 1.3–2.3 s; models that reject it (400) retry once without it, and it stays off for them. 429/500/503 get one retry after 2 s. There are no partial transcripts (one call per utterance). Audio goes to Google, as in live mode.
+- **Windows**: System.Speech dictation over the recording (`RecognizeAsync` Multiple until the stream ends). Offline, but rougher: a Windows voice saying "Open Notepad and write hello world" came back as "Open notepad Enright hello world".
+- Settings → Speech recognition (auto/gemini/windows/whisper); `SkywinSettings.SpeechEngine` defaults to auto.
+
+Verified with real engines on speech from a Windows voice:
+- Gemini heard it exactly.
+- The full Talk pipeline (VAD + Gemini) heard a 6 s sentence correctly with 1.8–2.8 s of Gemini time; one run took 8 s on the free tier.
+- 226 headless tests pass.
+
 ## 2026-12-20 · v0.5.0: Skydive core-feature parity
 
 Research (2026-12-20): openai.com/index/meet-skydive, MacStories, VentureBeat, DataCamp, developersdigest. Skydive's core features, with Skywin's status:
