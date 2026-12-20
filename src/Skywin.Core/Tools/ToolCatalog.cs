@@ -101,7 +101,7 @@ public static class ToolCatalog
         T(Open, "Open a file, folder or web URL with its default app.", P(("target", Str("Path or URL"))), ["target"]),
         T(FindText, "Find where some text is visible on screen (every window, and the pixels) without clicking. Returns the matches with their app, role, position and #id when in the current window.",
             P(("text", Str("Text to look for"))), ["text"]),
-        T(CountText, "Count exactly how often a word occurs in the current window's whole text, including parts scrolled off screen; never count by reading yourself. within narrows it to one section by its title, e.g. a video's transcript: on YouTube expand the description (\"...more\"), click \"Show transcript\", then count_text with within \"Transcript\".",
+        T(CountText, "Count exactly how often a word occurs in the current window's whole text, including parts scrolled off screen; never count by reading yourself or with the browser's find bar (ctrl+f counts the whole page). within narrows it to one section by its title, e.g. a video's transcript: on YouTube expand the description (\"...more\"), click \"Show transcript\", then count_text with within \"Transcript\".",
             P(("text", Str("The word to count")), ("within", Str("Optional: title of the section to count in, e.g. \"Transcript\", \"Comments\""))), ["text"]),
         T(ReadText, "Read the current window's whole text, including parts scrolled off screen (an article, a transcript, a long list). within narrows it to one section by its title.",
             P(("within", Str("Optional: title of the section, e.g. \"Transcript\"")), ("max_chars", Num("Optional: most characters to return (default 6000)"))), []),
